@@ -155,7 +155,7 @@ auto-updater verifies every update against RAM's own release signature.
   slider for how see-through it is. Plus an accent colour, corner radius, and four row
   sizes from Compact (one line) to Large.
 - **Tutorial.** A one-minute tour on first launch points at each part of the
-  app in turn; skip it at any step and repeat it from the bottom of Settings.
+  app in turn; skip it at any step and repeat it from Settings → About.
 - **Updates.** RAM checks GitHub Releases when it starts and every 6 hours.
   A new version is announced in a dialog with its release notes and two
   choices, **Update now** or **Later**; Later keeps the offer in the sidebar.

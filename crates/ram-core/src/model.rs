@@ -640,6 +640,11 @@ pub struct Settings {
     /// makes Windows close programs).
     #[serde(default = "yes")]
     pub memory_guard: bool,
+    /// Ask for Windows Hello as RAM starts, to unlock a Hello vault. Off,
+    /// the vault stays locked until something needs a cookie (a launch, a
+    /// sign-in check, copying), which asks then.
+    #[serde(default = "yes")]
+    pub hello_on_start: bool,
     /// How much of the theme's colour covers the desktop when a backdrop is
     /// on, in percent (lower is more see-through).
     #[serde(default = "default_backdrop_tint")]
@@ -698,6 +703,7 @@ impl Default for Settings {
             streamer_mode: false,
             notify_ended: true,
             memory_guard: true,
+            hello_on_start: true,
             backdrop_tint: default_backdrop_tint(),
             font: String::new(),
             text_scale: default_text_scale(),

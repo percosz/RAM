@@ -134,6 +134,7 @@ pub fn run() {
                     s.log.info(&format!("window: {backdrop} backdrop"));
                 }
             }
+            svc::set_app(app.handle().clone());
             cmd_diag::spawn_watcher(app.handle().clone());
             cmd_presence::spawn(app.handle().clone());
             Ok(())

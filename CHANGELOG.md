@@ -4,6 +4,13 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## 1.1.0 (2026-12-05)
+
+### Changed
+- **Settings in tabs.** Settings is split into Appearance, Launching, Performance, Security, Data and About, listed in the sidebar under Settings while it is open, so each page is short. The tutorial is under About.
+- **Accounts stay hidden while Windows Hello asks.** While a Windows Hello prompt from RAM is open (unlocking at start, the switch-over, copying a cookie, a backup or an export), the whole window is blurred and cannot be clicked, and it clears once you have entered your PIN or cancelled. At start it is blurred from the first frame, so the account list never shows before the vault is unlocked.
+- **Ask for Windows Hello when RAM starts** (Settings → Security, on by default). Turned off, the vault stays locked at start and Windows Hello asks the first time something needs your cookies: a launch, a sign-in check or copying one. Until then, in-game status and Robux are not refreshed.
+
 ## 1.0.0 (2026-12-05)
 
 ### New

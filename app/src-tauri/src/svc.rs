@@ -70,8 +70,24 @@ impl HelloSigner for WinHello {
 
 static PROMPT_OPEN: AtomicBool = AtomicBool::new(false);
 
+/// The app, so the page can be told when a Windows Hello prompt opens and
+/// closes (it blurs everything meanwhile). Set once at start.
+static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+pub fn set_app(app: tauri::AppHandle) {
+    let _ = APP.set(app);
+}
+
+fn tell_page(open: bool) {
+    if let Some(app) = APP.get() {
+        use tauri::Emitter;
+        let _ = app.emit("hello-prompt", open);
+    }
+}
+
 /// Runs `f` (which shows Windows Hello prompts) unless a prompt from RAM is
-/// already open: two at once would only confuse.
+/// already open: two at once would only confuse. The page is told while it
+/// runs, so it can hide the accounts behind a blur.
 pub fn one_prompt_at_a_time<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     if PROMPT_OPEN.swap(true, Ordering::SeqCst) {
         return Err("A Windows Hello prompt from RAM is already open.".into());
@@ -80,8 +96,10 @@ pub fn one_prompt_at_a_time<T>(f: impl FnOnce() -> Result<T, String>) -> Result<
     impl Drop for Release {
         fn drop(&mut self) {
             PROMPT_OPEN.store(false, Ordering::SeqCst);
+            tell_page(false);
         }
     }
+    tell_page(true);
     let _release = Release;
     f()
 }

@@ -32,6 +32,9 @@ interface Ctx {
   launchStatus: Record<number, { state: string; message: string }>;
   /** Launches in progress ("2/6"), or null when nothing is queued. */
   queue: QueueProgress | null;
+  /** Everything is blurred: a Windows Hello prompt is open, or the start's
+   *  unlock of a Hello vault has not been answered yet. The text says why. */
+  shield: string | null;
   update: UpdateOffer | null;
   checkForUpdate: (manual: boolean) => Promise<string>;
   installUpdate: () => Promise<void>;
@@ -119,6 +122,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [launchStatus, setLaunchStatus] = useState<Record<number, { state: string; message: string }>>({});
   const [queue, setQueue] = useState<QueueProgress | null>(null);
+  const [helloOpen, setHelloOpen] = useState(false);
+  const [vaultNote, setVaultNote] = useState("");
+  // Until the start's Windows Hello unlock has been answered.
+  const [starting, setStarting] = useState(true);
   const [update, setUpdate] = useState<UpdateOffer | null>(null);
   const [crashCount, setCrashCount] = useState(0);
   const toastId = useRef(1);
@@ -199,10 +206,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // one-time switch of a Windows-account vault), now that the window is
     // up. The backend runs it once per start of RAM; the note about prompts
     // about to appear is listened for first.
-    api.onVaultNote((text) => toast(text, "warn"))
-      .then((u) => { unsubs.push(u); return api.vaultSessionStart(); })
+    Promise.all([
+      api.onVaultNote((text) => { setVaultNote(text); toast(text, "warn"); }),
+      api.onHelloPrompt((open) => setHelloOpen(open)),
+    ])
+      .then((us) => { unsubs.push(...us); return api.vaultSessionStart(); })
       .then((r) => { if (r.message) toast(r.message, r.tone || undefined); void refresh(); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { setStarting(false); setHelloOpen(false); setVaultNote(""); });
     // A batch check fires one event per account; take one snapshot for the burst.
     let pending: number | null = null;
     const later = () => {
@@ -300,11 +311,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const hideNames = !!snap?.settings.hide_usernames;
   const nameOf = useCallback((username: string) => maskName(username, hideNames), [hideNames]);
 
+  // Blurred while Windows Hello asks; from the very first frame when the
+  // vault is a Hello vault that is still locked at start, so the accounts
+  // are never shown before the PIN is in.
+  const helloAtStart = starting && snap?.vault.mode === "hello" && !snap.vault.unlocked && snap.settings.hello_on_start;
+  const shield = helloOpen || helloAtStart ? (vaultNote || "Waiting for Windows Hello…") : null;
+
   const value = useMemo<Ctx>(() => ({
     snap, accounts: snap?.accounts ?? [], settings: snap?.settings ?? null, refresh, saveSettings, saveGraphics, saveLimits,
-    selected, setSelected, toast, toasts, dismissToast, launchStatus, queue,
+    selected, setSelected, toast, toasts, dismissToast, launchStatus, queue, shield,
     update, checkForUpdate, installUpdate, dismissUpdate, crashCount, clearCrashCount, nameOf,
-  }), [nameOf, saveLimits, snap, refresh, saveSettings, saveGraphics, selected, toast, toasts, dismissToast, launchStatus, queue, update, checkForUpdate, installUpdate, dismissUpdate, crashCount, clearCrashCount]);
+  }), [nameOf, saveLimits, snap, refresh, saveSettings, saveGraphics, selected, toast, toasts, dismissToast, launchStatus, queue, shield, update, checkForUpdate, installUpdate, dismissUpdate, crashCount, clearCrashCount]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

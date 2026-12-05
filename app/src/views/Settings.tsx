@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { GraduationCap } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Archive, Gauge, GraduationCap, Info, Palette, Rocket, ShieldCheck } from "lucide-react";
 import { open as pickDialog } from "@tauri-apps/plugin-dialog";
 import { api, type BrowserChoice, type GraphicsSettings, type LimitSettings, type Msaa, type RenderMode, type Texture, type ThemeKind } from "../api";
 import { Btn, Field, Toggle } from "../components";
@@ -161,7 +161,18 @@ function presetOf(g: GraphicsSettings): "max" | "balanced" | "defaults" | "custo
   return same(PRESETS.max) ? "max" : same(PRESETS.balanced) ? "balanced" : "custom";
 }
 
-export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNeedUnlock: () => void; onShowUpdate: () => void; onShowTour: () => void }) {
+/** Settings' tabs, listed in the sidebar under Settings while it is open. */
+export type SettingsTab = "appearance" | "launching" | "performance" | "security" | "data" | "about";
+export const SETTINGS_TABS: Array<[SettingsTab, string, ReactNode]> = [
+  ["appearance", "Appearance", <Palette />],
+  ["launching", "Launching", <Rocket />],
+  ["performance", "Performance", <Gauge />],
+  ["security", "Security", <ShieldCheck />],
+  ["data", "Data", <Archive />],
+  ["about", "About", <Info />],
+];
+
+export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { tab: SettingsTab; onNeedUnlock: () => void; onShowUpdate: () => void; onShowTour: () => void }) {
   const { snap, settings, saveSettings, saveGraphics, saveLimits, refresh, toast, update, checkForUpdate } = useApp();
   const [browsers, setBrowsers] = useState<BrowserChoice[]>([]);
   const [bw, setBw] = useState("");
@@ -230,9 +241,10 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
   };
 
   return (
-    <div className="settings">
+    <div className="settings" key={tab}>
+      {tab === "appearance" && (<>
       <section className="card">
-        <div className="card-h">Appearance</div>
+        <div className="card-h">Theme</div>
         <div className="card-b">
           {THEME_GROUPS.map(([group, ids]) => (
             <div key={group} style={{ display: "contents" }}>
@@ -274,6 +286,16 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
             </div>
           </Field>
           <div className="kv">
+            <span>Corners</span>
+<input type="range" min={0} max={16} value={settings.corner_radius} disabled={settings.theme in FIXED_CORNERS} title={settings.theme in FIXED_CORNERS ? "This theme has its own corners" : undefined} onChange={(e) => saveSettings({ corner_radius: Number(e.target.value) })} />
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-h">Text</div>
+        <div className="card-b">
+          <div className="kv">
             <span>Font</span>
             <FontPicker value={settings.font ?? ""} onChange={(font) => saveSettings({ font })} />
             <span />
@@ -291,18 +313,22 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
             <span />
             <div className="hint">Compact shows one line per account; the others show the alias and description underneath.</div>
           </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-h">Window and privacy</div>
+        <div className="card-b">
           <Toggle checked={settings.always_on_top} onChange={(c) => saveSettings({ always_on_top: c })} label="Always on top" hint="Keeps RAM's window above every other window, Roblox clients included, until you turn this off. A game in exclusive fullscreen still covers it." />
           <Toggle checked={settings.streamer_mode} onChange={(c) => saveSettings({ streamer_mode: c })} label="Streamer mode"
             hint="RAM's window does not appear at all in recordings, streams and screenshots (OBS, Discord, the Windows tools): viewers see whatever is behind it, while you see it as usual. Names in RAM's notifications are masked too. Works at once, no restart. Needs Windows 10 version 2004 or newer; a capture card or a camera pointed at the screen still sees the window, and Roblox's own windows are not hidden." />
           <Toggle checked={settings.gpu_rendering} onChange={(c) => saveSettings({ gpu_rendering: c })} label="Draw RAM with the graphics card" hint="Off, RAM's window is drawn by the processor: about 25 MB less memory, and the graphics card is left to Roblox. Turn it on if scrolling or animations feel slow. Applies the next time RAM starts." />
           <Toggle checked={settings.hide_usernames} onChange={(c) => saveSettings({ hide_usernames: c })} label="Hide names" hint="For screenshots and streams: usernames and aliases show only their first three characters, and avatars, Robux and user IDs are hidden." />
-          <div className="kv">
-            <span>Corners</span>
-<input type="range" min={0} max={16} value={settings.corner_radius} disabled={settings.theme in FIXED_CORNERS} title={settings.theme in FIXED_CORNERS ? "This theme has its own corners" : undefined} onChange={(e) => saveSettings({ corner_radius: Number(e.target.value) })} />
-          </div>
         </div>
       </section>
+      </>)}
 
+      {tab === "launching" && (<>
       <section className="card">
         <div className="card-h">Launching</div>
         <div className="card-b">
@@ -315,7 +341,22 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
           <Toggle checked={settings.include_main_in_batch} onChange={(c) => saveSettings({ include_main_in_batch: c })} label="Include Main in Select All" />
           <Toggle checked={settings.memory_guard} onChange={(c) => saveSettings({ memory_guard: c })} label="Wait for memory before each launch"
             hint="Before starting each client, RAM checks there is room for it (about 3.5 GB). If not, the batch pauses for up to a minute and then stops, instead of filling the PC until Windows starts closing programs." />
-          <div className="stack" data-tour="rejoin">
+          <div className="kv">
+            <span>Browser</span>
+            <select className="select" value={settings.browser} onChange={(e) => saveSettings({ browser: e.target.value })}>
+              <option value="">Windows default{browsers.find((b) => b.is_default) ? ` (${browsers.find((b) => b.is_default)!.name})` : ""}</option>
+              {browsers.map((b) => <option key={b.path} value={b.path}>{b.name}</option>)}
+            </select>
+            <span />
+            <div className="hint">Used for Open Browser and for signing in, with a separate profile per account. "Windows default" follows your default browser each time; pick one to pin it. Now using <b>{snap.browser_name || "none (install Brave, Chrome or Edge)"}</b>.</div>
+          </div>
+          <div className="hint">Launches go through <b>{snap.launcher_name}</b>, the program registered for roblox-player links.</div>
+        </div>
+      </section>
+
+      <section className="card" data-tour="rejoin">
+        <div className="card-h">While clients run</div>
+        <div className="card-b">
           <Toggle checked={settings.auto_rejoin} onChange={(c) => saveSettings({ auto_rejoin: c })} label="Rejoin when a client is disconnected or crashes"
             hint="Launches the alt again the way it last joined: the same server, the same place, or the user it followed. If that does not get it back in, it goes to the place instead. Not when you close a client yourself, not when another sign-in replaced it, and never Main." />
           {settings.auto_rejoin && (
@@ -346,22 +387,13 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
             <span />
             <div className="hint">Re-checks every stored cookie on that schedule and tells you which accounts need signing in again.</div>
           </div>
-          </div>
-          <div className="kv">
-            <span>Browser</span>
-            <select className="select" value={settings.browser} onChange={(e) => saveSettings({ browser: e.target.value })}>
-              <option value="">Windows default{browsers.find((b) => b.is_default) ? ` (${browsers.find((b) => b.is_default)!.name})` : ""}</option>
-              {browsers.map((b) => <option key={b.path} value={b.path}>{b.name}</option>)}
-            </select>
-            <span />
-            <div className="hint">Used for Open Browser and for signing in, with a separate profile per account. "Windows default" follows your default browser each time; pick one to pin it. Now using <b>{snap.browser_name || "none (install Brave, Chrome or Edge)"}</b>.</div>
-          </div>
-          <div className="hint">Launches go through <b>{snap.launcher_name}</b>, the program registered for roblox-player links.</div>
         </div>
       </section>
+      </>)}
 
-      <section className="card wide">
-        <div className="card-h">Performance and running clients — alts</div>
+      {tab === "performance" && (<>
+      <section className="card">
+        <div className="card-h">Alt graphics</div>
         <div className="card-b">
           <div className="hint">
             Lower each alt client's FPS and graphics. The FPS cap and quality go into Roblox's own settings file; rendering flags go into the FastFlag file {snap.launcher_name === "Roblox" ? "next to the client" : `${snap.launcher_name} applies at launch`}. Both are written just before a client starts and put back as soon as it has read them, so your own Roblox keeps its settings.
@@ -422,7 +454,12 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
               </div>
             )}
           </div>
-          <div className="sub-h">Running clients: windows, sound, CPU, memory, network</div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-h">Running clients: windows, sound, CPU, memory, network</div>
+        <div className="card-b">
           <div className="hint">Applied to alt clients while they run, never to Main or Full quality accounts, and only to clients RAM can tie to an account. Everything is off until you turn it on.</div>
           <div>
             <PerfRow label="Minimize on launch" hint="Each alt client minimizes once it has joined a game, without stealing your focus.">
@@ -456,9 +493,11 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
           </div>
         </div>
       </section>
+      </>)}
 
+      {tab === "security" && (
       <section className="card">
-        <div className="card-h">Security — cookie vault</div>
+        <div className="card-h">Cookie vault</div>
         <div className="card-b">
           <div className="hint">
             {!v.configured ? "Not set up. Stored cookies let RAM launch, check and open the browser as each account without signing in again." :
@@ -483,7 +522,13 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
                   ? "Copying a cookie or password, backing up and exporting cookies always ask for Windows Hello first."
                   : v.mode === "password" ? "Copying a cookie or password, backing up and exporting cookies ask for the master password (Windows Hello is not set up on this PC)." : "Windows Hello is not set up on this PC, so copying and backing up are not asked again."}
               </div>
-              {v.mode === "hello" && <div className="hint">Unlocked once per start of RAM. Malware with administrator rights can get around it, and a Windows reinstall, a cleared TPM or a reset Windows Hello PIN makes the vault unopenable: keep a password backup (Data → Back up everything).</div>}
+              {v.mode === "hello" && (
+                <Toggle checked={settings.hello_on_start} onChange={(c) => saveSettings({ hello_on_start: c })} label="Ask for Windows Hello when RAM starts"
+                  hint={settings.hello_on_start
+                    ? "RAM is blurred until you have entered your PIN, then launches never ask again."
+                    : "The vault stays locked when RAM starts. Windows Hello asks the first time something needs your cookies: a launch, a sign-in check or copying one. Until then, in-game status and Robux are not refreshed."} />
+              )}
+              {v.mode === "hello" && <div className="hint">Unlocked once per start of RAM, or when first needed. Malware with administrator rights can get around it, and a Windows reinstall, a cleared TPM or a reset Windows Hello PIN makes the vault unopenable: keep a password backup (Data → Back up everything).</div>}
               {v.mode !== "hello" && v.hello_key_supported && <div className="hint">Locking it to this PC makes a copy of the vault useless elsewhere and stops other programs opening it without a Windows Hello prompt.</div>}
               {(v.mode === "password" || v.mode === "hello") && (
                 <div className="kv">
@@ -496,7 +541,9 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
           )}
         </div>
       </section>
+      )}
 
+      {tab === "data" && (
       <section className="card" data-tour="data">
         <div className="card-h">Data</div>
         <div className="card-b">
@@ -507,7 +554,9 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
           <div className="row"><Btn kind="ghost" onClick={() => api.openDataFolder().catch((e) => toast(String(e), "bad"))}>Open data folder</Btn><span className="hint ellipsis">{snap.data_dir}</span></div>
         </div>
       </section>
+      )}
 
+      {tab === "about" && (<>
       <section className="card">
         <div className="card-h">Updates and about</div>
         <div className="card-b">
@@ -519,7 +568,7 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
         </div>
       </section>
 
-      <section className="card wide">
+      <section className="card">
         <div className="card-h">Tutorial</div>
         <div className="card-b">
           <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
@@ -528,6 +577,7 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
           </div>
         </div>
       </section>
+      </>)}
 
       {dlg === "setup" && <VaultSetupDialog onClose={() => { setDlg(null); void refresh(); }} />}
       {dlg === "change" && <ChangePasswordDialog onClose={() => setDlg(null)} />}

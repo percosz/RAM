@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Users, Settings as SettingsIcon, Stethoscope, ArrowDownToLine, ChevronUp, Minimize2, Maximize2, LayoutGrid, XCircle } from "lucide-react";
+import { Users, Settings as SettingsIcon, Stethoscope, ArrowDownToLine, ShieldCheck, ChevronUp, Minimize2, Maximize2, LayoutGrid, XCircle } from "lucide-react";
 import { ContextMenu, type MenuItem } from "./menu";
 import { ConfirmDialog } from "./dialogs";
 import { api } from "./api";
 import { AppProvider, useApp } from "./store";
 import { Toasts } from "./components";
 import { AccountsView } from "./views/Accounts";
-import { SettingsView } from "./views/Settings";
+import { SETTINGS_TABS, SettingsView, type SettingsTab } from "./views/Settings";
 import { DiagnosticsView } from "./views/Diagnostics";
 import { UpdateDialog, WhatsNewDialog } from "./views/Updates";
 import { Tour } from "./views/Tour";
@@ -20,12 +20,19 @@ import "./styles/themes2.css";
 type View = "accounts" | "diagnostics" | "settings";
 
 function Shell() {
-  const { snap, accounts, selected, setSelected, toasts, dismissToast, refresh, update, crashCount, saveSettings, toast } = useApp();
+  const { snap, accounts, selected, setSelected, toasts, dismissToast, refresh, update, crashCount, saveSettings, toast, shield } = useApp();
   const [view, setView] = useState<View>("accounts");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
+  // "settings:launching" opens Settings at that tab (the tutorial, screenshots).
+  const goTo = (to: string) => {
+    const [v, tab] = to.split(":");
+    if (v === "settings" || v === "accounts" || v === "diagnostics") setView(v);
+    if (tab && SETTINGS_TABS.some(([id]) => id === tab)) setSettingsTab(tab as SettingsTab);
+  };
   const [unlock, setUnlock] = useState(false);
   const [showUpdate, setShowUpdate] = useState(false);
   // The tutorial: the step it opens at, or null while closed. It opens by
-  // itself the first time RAM runs and from the bottom of Settings.
+  // itself the first time RAM runs and from Settings → About.
   const [tour, setTour] = useState<number | null>(null);
   const tourOffered = useRef(false);
   useEffect(() => {
@@ -64,10 +71,10 @@ function Shell() {
     if (hinted || !snap) return;
     setHinted(true);
     api.startHint().then(([v, first, dialog]) => {
-      if (v === "settings" || v === "accounts" || v === "diagnostics") setView(v);
+      if (v) goTo(v);
       if (first && snap.accounts.length) setSelected([snap.accounts[0]!.id]);
       if (dialog.startsWith("tour")) setTour(Number(dialog.split(":")[1] ?? 0) || 0);
-      else if (dialog === "bottom") window.setTimeout(() => document.querySelector(".settings")?.scrollTo(0, 1e6), 400);
+      else if (dialog === "bottom") goTo("settings:about");
       else if (dialog) window.dispatchEvent(new CustomEvent("ram-start-dialog", { detail: dialog }));
     }).catch(() => {});
   }, [snap, hinted, setSelected]);
@@ -116,6 +123,15 @@ function Shell() {
             {icon} {name}{id === "diagnostics" && crashCount > 0 && <span className="pip" title={`${crashCount} new crash record${crashCount === 1 ? "" : "s"}`} />}
           </button>
         ))}
+        {view === "settings" && (
+          <div className="subnav" role="tablist" aria-label="Settings">
+            {SETTINGS_TABS.map(([id, name, icon]) => (
+              <button key={id} role="tab" aria-selected={settingsTab === id} data-tour={`settings-${id}`} className={`nav sub ${settingsTab === id ? "active" : ""}`} onClick={() => setSettingsTab(id)}>
+                {icon} <span className="ellipsis">{name}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="spacer" />
         {update && update.state !== "dismissed" && (
           <div className="update-pill" onClick={() => setShowUpdate(true)} title="A new RAM is available">
@@ -128,7 +144,7 @@ function Shell() {
       <main className="content">
         {view === "accounts" && <AccountsView onNeedUnlock={() => setUnlock(true)} />}
         {view === "diagnostics" && <DiagnosticsView />}
-        {view === "settings" && <SettingsView onNeedUnlock={() => setUnlock(true)} onShowUpdate={() => setShowUpdate(true)} onShowTour={() => setTour(0)} />}
+        {view === "settings" && <SettingsView tab={settingsTab} onNeedUnlock={() => setUnlock(true)} onShowUpdate={() => setShowUpdate(true)} onShowTour={() => setTour(0)} />}
       </main>
       <footer className="statusbar">
         <span><b className="accent">{selected.length}</b> selected</span>
@@ -148,7 +164,17 @@ function Shell() {
       {unlock && <VaultUnlockDialog onClose={() => { setUnlock(false); void refresh(); }} />}
       {showUpdate && update && tour === null && <UpdateDialog onClose={() => setShowUpdate(false)} />}
       {whatsNew && !showUpdate && tour === null && <WhatsNewDialog />}
-      {tour !== null && <Tour key={tour} start={tour} setView={setView} onDone={endTour} />}
+      {tour !== null && <Tour key={tour} start={tour} setView={goTo} onDone={endTour} />}
+      {shield && (
+        <div className="hello-shield" role="status" aria-live="polite">
+          <div className="card">
+            <ShieldCheck />
+            <b>Windows Hello</b>
+            <span>{shield}</span>
+            <span className="muted">Enter your PIN, or use your face or fingerprint, in the Windows Security window. RAM shows your accounts again once it is done.</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

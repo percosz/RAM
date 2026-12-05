@@ -1,13 +1,14 @@
 // The tutorial: a short guided tour that spotlights one part of the app at a
-// time. It opens by itself on the first launch and again from the bottom of
-// Settings. While it is open the app underneath cannot be clicked, so
+// time. It opens by itself on the first launch and again from
+// Settings → About. While it is open the app underneath cannot be clicked, so
 // nothing is changed by accident.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { SettingsTab } from "./Settings";
 import { Activity, Archive, Gauge, ListChecks, Palette, PanelRight, PartyPopper, Play, RotateCcw, ShieldCheck, Sparkles, Stethoscope, UserPlus } from "lucide-react";
 import { Btn } from "../components";
 
-export type TourView = "accounts" | "diagnostics" | "settings";
+export type TourView = "accounts" | "diagnostics" | "settings" | `settings:${SettingsTab}`;
 
 interface Step {
   /** Screen to show for this step. */
@@ -29,7 +30,7 @@ const STEPS: Step[] = [
     title: "Welcome to RAM",
     body: <>
       <p>RAM keeps your Roblox accounts in one place and launches several of them at the same time.</p>
-      <p>This tour takes about a minute and points at where everything is. Skip it whenever you like: it is always at the bottom of Settings.</p>
+      <p>This tour takes about a minute and points at where everything is. Skip it whenever you like: it is always in Settings → About.</p>
     </>,
   },
   {
@@ -81,7 +82,7 @@ const STEPS: Step[] = [
     body: <p><b>Crash history</b> records why a client ended: disconnected by Roblox, crashed, or replaced by another sign-in, with the reason and how long it ran. The <b>debug log</b> is here too. A Windows notification tells you when it happens.</p>,
   },
   {
-    view: "settings", target: ["rejoin"], scroll: true, icon: <RotateCcw />,
+    view: "settings:launching", target: ["rejoin"], scroll: true, icon: <RotateCcw />,
     title: "Rejoin and checks",
     body: <ul>
       <li><b>Auto-rejoin</b>: when an alt is disconnected or crashes, RAM launches it again the way it last joined. Never Main, never a client you closed.</li>
@@ -90,7 +91,7 @@ const STEPS: Step[] = [
     </ul>,
   },
   {
-    view: "settings", target: ["perf"], scroll: true, icon: <Gauge />,
+    view: "settings:performance", target: ["perf"], scroll: true, icon: <Gauge />,
     title: "Make alts lighter",
     body: <>
       <p>Pick a preset to cap the FPS and lower the graphics of alt clients. Your own Roblox settings are put back after each launch, and again whenever an alt closes.</p>
@@ -98,7 +99,7 @@ const STEPS: Step[] = [
     </>,
   },
   {
-    view: "settings", target: ["backdrop"], scroll: true, icon: <Palette />,
+    view: "settings:appearance", target: ["backdrop"], scroll: true, icon: <Palette />,
     title: "Make it yours",
     body: <ul>
       <li>Over thirty <b>themes</b>, from palettes to Windows XP, Vista and Frutiger Aero, and any <b>font</b> on your PC.</li>
@@ -107,7 +108,7 @@ const STEPS: Step[] = [
     </ul>,
   },
   {
-    view: "settings", target: ["data"], scroll: true, icon: <Archive />,
+    view: "settings:data", target: ["data"], scroll: true, icon: <Archive />,
     title: "Keep a backup",
     body: <p><b>Back up everything</b> writes your accounts, settings, cookies and saved passwords to one file, encrypted with a password you choose. <b>Restore</b> it on this PC or another one.</p>,
   },
@@ -121,7 +122,7 @@ const STEPS: Step[] = [
     title: "You're set",
     body: <>
       <p>Add an account to get started.</p>
-      <p>New versions are announced when RAM starts, and this tutorial is at the bottom of <b>Settings</b> whenever you want it again.</p>
+      <p>New versions are announced when RAM starts, and this tutorial is in <b>Settings → About</b> whenever you want it again.</p>
     </>,
   },
 ];

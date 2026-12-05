@@ -84,6 +84,8 @@ export interface Settings {
   notify_ended: boolean;
   /** Wait before a launch while memory is short, and stop the batch if it stays short. */
   memory_guard: boolean;
+  /** Ask for Windows Hello as RAM starts (Hello vaults); off, it asks when a cookie is first needed. */
+  hello_on_start: boolean;
   /** RAM's window is left out of screen captures; notification names are masked. */
   streamer_mode: boolean;
   /** Let RAM's own window use the graphics card (applies at the next start). */
@@ -283,6 +285,8 @@ export const api = {
   onVaultLocked: (cb: () => void): Promise<UnlistenFn> => listen("vault-locked", () => cb()),
   /** A line about a Windows Hello prompt that is about to appear. */
   onVaultNote: (cb: (text: string) => void): Promise<UnlistenFn> => listen<string>("vault-note", (e) => cb(e.payload)),
+  /** A Windows Hello prompt from RAM opened (true) or closed (false). */
+  onHelloPrompt: (cb: (open: boolean) => void): Promise<UnlistenFn> => listen<boolean>("hello-prompt", (e) => cb(e.payload)),
   /** Stores a pasted cookie after Roblox confirms it belongs to this account; returns the username. */
   cookieSet: (id: number, cookie: string) => invoke<string>("cookie_set", { id, cookie }),
   cookieRemove: (id: number) => invoke<void>("cookie_remove", { id }),

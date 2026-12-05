@@ -123,12 +123,18 @@ pub fn session_start(app: &AppHandle, state: &Shared) -> SessionStart {
     if STARTED.swap(true, Ordering::SeqCst) {
         return SessionStart::default();
     }
-    let (mode, unlocked, marker) = match lock(state) {
-        Ok(s) => (s.vault.mode(), s.vault.is_unlocked(), s.data_dir.join(OFFERED_MARKER)),
+    let (mode, unlocked, marker, ask_now) = match lock(state) {
+        Ok(s) => (s.vault.mode(), s.vault.is_unlocked(), s.data_dir.join(OFFERED_MARKER), s.store.settings.hello_on_start),
         Err(_) => return SessionStart::default(),
     };
     let say = |message: &str, tone: &str| SessionStart { message: message.into(), tone: tone.into() };
     match mode {
+        Some(VaultMode::Hello) if !unlocked && !ask_now => {
+            if let Ok(s) = lock(state) {
+                s.log.info("vault: left locked at start (Settings → Security); Windows Hello asks when a cookie is first needed");
+            }
+            SessionStart::default()
+        }
         Some(VaultMode::Hello) if !unlocked => match unlock(state) {
             Ok(()) => SessionStart::default(),
             Err(e) if e == "Cancelled." => say("The vault stays locked. Unlock it with Windows Hello when a launch needs it.", "warn"),
