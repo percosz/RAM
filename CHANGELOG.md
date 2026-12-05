@@ -4,9 +4,12 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
-## Unreleased
+## 1.0.0 (2026-12-05)
 
 ### New
+- **Your cookies stay on this PC.** The vault is now locked to this PC with Windows Hello: its key sits in the PC's security chip, so a copy of the vault is useless on any other computer and no password opens it. RAM asks for Windows Hello once when it starts; after that, launching any number of accounts never asks again. Your existing vault switches over on the first start (Windows Hello asks a few times, once only), or later from Settings → Security.
+- **Leaving the PC only through you.** Copying a cookie or password, making a backup and exporting cookies always ask for Windows Hello first.
+- **Other programs can no longer read RAM's memory** while it is open. Task Manager can still end it.
 - **Launch counter and Stop all.** While accounts are launching, the launch bar shows **2/6**, **3/6**… with the account being started, and a **Stop all** button that cancels every launch that has not started its client yet (and any pending rejoin). Clients already starting are left alone.
 - **Memory guard** (Settings → Launching, on by default): before starting each client RAM checks there is room for it (about 3.5 GB). If not, the batch pauses for up to a minute, then stops with a message, instead of filling the PC until Windows starts closing programs.
 - **Close client** for an account (right-click, or the details pane while it is playing), and **Close all alts** for every client RAM launched except Main's. Clients closed this way are recorded as closed and never rejoined.
@@ -19,6 +22,10 @@ after an update; the release body on GitHub is generated from it.
 ### Changed
 - **A calmer main screen.** Check all, Import, Hide names and Sort are in one **⋯** menu next to Add. Rows show a status badge only when an account needs attention. The details pane saves alias and description as you type and keeps group, Favorite, Full quality and the FPS cap under **More for this account**. The status bar has one **Clients** menu (Minimize all, Restore all, Tile alt windows, Close all alts) instead of buttons and a colour legend, and the vault button in the sidebar is gone (the vault is in Settings → Security).
 - The tutorial and the README screenshots show the new layout.
+
+### Good to know
+- Software with administrator rights can still get around any of this, and reinstalling Windows, clearing the TPM or resetting your Windows Hello PIN makes a Hello-locked vault unopenable. **Make a password backup** (Settings → Data → Back up everything) and keep it somewhere safe.
+- After the switch, do not go back to a version before 1.0: it cannot read the new vault and would offer to set up a new, empty one.
 
 ### Fixed
 - **Your own Roblox settings ended up at the alt values** (5 FPS, lowest graphics, no sound). Roblox saves its whole settings file when a client closes, so every alt that closed after a launch wrote its values over yours. RAM now remembers your own values and puts them back each time a client closes, and before every launch. If yours were already overwritten, set them once in your own client.

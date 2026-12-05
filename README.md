@@ -172,6 +172,10 @@ auto-updater verifies every update against RAM's own release signature.
 
 ![Frutiger Aero theme](docs/screenshot-theme-frutiger.png)
 
+![Neon theme](docs/screenshot-theme-neon.png)
+
+![Paper theme](docs/screenshot-theme-paper.png)
+
 ![Terminal theme](docs/screenshot-theme-terminal.png)
 
 ![Tutorial](docs/screenshot-tutorial.png)
@@ -219,10 +223,15 @@ auto-updater verifies every update against RAM's own release signature.
   crash history), `vault.bin` (encrypted cookies and saved passwords),
   `browser-profiles\` and `RAM.log`. Cookies and passwords never reach the
   log or the plain data file.
-- A stored session cookie is as powerful as a password. RAM encrypts cookies
-  (and any passwords you choose to save) at rest and gates copying them behind
-  Windows Hello or the master password, but it cannot protect against malware
-  already running as your Windows user. Passwords are only ever typed into
+- A stored session cookie is as powerful as a password. The vault is locked
+  to this PC with Windows Hello: its key never leaves the PC's security chip,
+  a copy of `vault.bin` is useless elsewhere, and opening it, copying a
+  cookie, exporting or backing up all need your PIN, face or fingerprint.
+  Other programs cannot read RAM's memory while it runs. Malware with
+  administrator rights can still get around this, and a Windows reinstall or
+  a cleared TPM makes the vault unopenable, so keep a password backup. On a
+  PC without Windows Hello the vault uses Windows data protection or a master
+  password instead. Passwords are only ever typed into
   Roblox's own sign-in page in your browser; turn "Save passwords" off and
   they are forgotten as soon as the form is filled. Use the master-password
   vault on shared machines and keep the recovery code offline.
