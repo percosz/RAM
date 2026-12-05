@@ -130,6 +130,64 @@
   .badge { border-radius: 0; }
 }
 
+/* ---- 0.8 palettes: Paper (warm sepia), Forest, Indigo (chat-app grey) -- */
+:root[data-theme="paper"] { --bg: #efe6d2; --surface: #f8f2e4; --surface-2: #e7dcc3; --text: #3a2e1f; --muted: #6b5a43; --border: #d3c4a3; --accent: #9c4f2c; --accent-text: #fffaf0; --good: #4b7a28; --warn: #8a5a00; --bad: #a83226; --scheme: light; }
+:root[data-theme="forest"] { --bg: #0e1a13; --surface: #13241a; --surface-2: #1b3124; --text: #d8eadb; --muted: #93b39b; --border: #284232; --accent: #3fcf8e; --accent-text: #05140c; --good: #7fd67f; --warn: #e3b95b; --bad: #f08272; --scheme: dark; }
+:root[data-theme="indigo"] {
+  --bg: #313338; --surface: #2b2d31; --surface-2: #383a40; --text: #dbdee1; --muted: #9a9fa8; --border: #3f4248;
+  --accent: #5b67f0; --accent-text: #ffffff; --good: #2fb36a; --warn: #f0b232; --bad: #f2555a; --scheme: dark;
+  .sidebar { background: #1e1f22; }
+}
+
+/* ---- High contrast: white and yellow on black, strong edges ------------ */
+:root[data-theme="contrast"] {
+  --bg: #000000; --surface: #000000; --surface-2: #141414; --text: #ffffff; --muted: #e8e8e8; --border: #ffffff;
+  --accent: #ffff00; --accent-text: #000000; --good: #3ff23f; --warn: #ffd23f; --bad: #ff7070; --scheme: dark;
+  --accent-wash: #2a2a00; --accent-wash-2: #3d3d00;
+
+  .card, .btn.primary { box-shadow: none; background-image: none; }
+  .btn, .input, .select, .textarea, .seg, .theme-chip { border-color: #ffffff; }
+  a { text-decoration: underline; }
+  .toggle .track { background: #000000; box-shadow: inset 0 0 0 2px #ffffff; }
+  .toggle input:checked + .track { background: var(--accent); box-shadow: none; }
+  .nav.active, .acct.selected, .table tbody tr.selected { background: var(--accent-wash); box-shadow: inset 0 0 0 2px var(--accent); }
+  :focus-visible, .btn:focus-visible, .nav:focus-visible, .theme-chip:focus-visible { outline: 3px solid #1aebff; outline-offset: 2px; }
+}
+
+/* ---- Neon: electric cyan and yellow on near-black ---------------------- */
+:root[data-theme="neon"] {
+  --bg: #07070d; --surface: #0d0d17; --surface-2: #161624; --text: #e6f7ff; --muted: #8aa0b6; --border: #23304a;
+  --accent: #00e5ff; --accent-text: #001418; --good: #3dff9a; --warn: #fcee0a; --bad: #ff2a6d; --scheme: dark;
+  --neon-edge: color-mix(in srgb, var(--accent) 32%, var(--border));
+
+  body { background: linear-gradient(rgba(0, 229, 255, .035) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(0, 229, 255, .035) 1px, transparent 1px) 0 0 / 28px 28px, #07070d; }
+  .brand b { color: #fcee0a; text-shadow: 0 0 10px rgba(252, 238, 10, .55); }
+  .card { border-color: var(--neon-edge); box-shadow: 0 0 24px -12px rgba(0, 229, 255, .45); }
+  .card-h { color: #fcee0a; border-bottom-color: var(--neon-edge); }
+  .nav.active { background: rgba(0, 229, 255, .1); box-shadow: inset 3px 0 0 var(--accent), 0 0 18px -8px var(--accent); }
+  .btn.primary, .seg button.active { background-image: none; box-shadow: 0 0 14px -2px rgba(0, 229, 255, .7); }
+  .input:focus, .select:focus, .textarea:focus { box-shadow: 0 0 0 1px var(--accent), 0 0 12px -2px rgba(0, 229, 255, .6); }
+  .acct.selected { box-shadow: inset 3px 0 0 #fcee0a, inset 0 0 26px -14px var(--accent); }
+  .modal, .tour-card { border-color: var(--accent); box-shadow: 0 0 40px -10px rgba(0, 229, 255, .5); }
+}
+
+/* ---- Pastel: soft colours over a light wash ---------------------------- */
+:root[data-theme="pastel"] {
+  --bg: #f6f2fb; --surface: #ffffff; --surface-2: #f0eaf8; --text: #3b3750; --muted: #6f6986; --border: #e2d9f0;
+  --accent: #7c6fd6; --accent-text: #ffffff; --good: #2f8a64; --warn: #9a6512; --bad: #c4425c; --scheme: light;
+  --pastel-btn: linear-gradient(135deg, #e48aae, #8c7fe4);
+
+  body { background: linear-gradient(135deg, #fde4ec 0%, #f3e8fb 35%, #e3f1fb 68%, #e2f6ec 100%) fixed; }
+  .sidebar, .details, .launchbar, .statusbar { background: rgba(255, 255, 255, .55); }
+  .toolbar { background: rgba(255, 255, 255, .3); }
+  .card { background: rgba(255, 255, 255, .78); border-color: rgba(200, 185, 230, .6); box-shadow: 0 10px 28px -18px rgba(120, 100, 180, .45); }
+  .group-h, .table th { background: rgba(246, 242, 251, .85); }
+  .btn.primary, .btn.primary:hover, .seg button.active { background: var(--pastel-btn); border-color: #a99bf0; color: #fff; text-shadow: 0 1px 1px rgba(80, 50, 120, .35); }
+  .nav.active { background: linear-gradient(90deg, #fbe0ea, #e9e3fb); box-shadow: none; }
+  .acct.selected { background: linear-gradient(90deg, #fbe3ec, #e6eefb); box-shadow: inset 3px 0 0 #e48aae; }
+  .modal, .tour-card { background: rgba(255, 255, 255, .9); backdrop-filter: blur(16px) saturate(1.3); }
+}
+
 /* ---- Window backdrop (Mica / Acrylic) ----------------------------------
    Set when the window was created see-through (Settings → Appearance →
    Window backdrop). The page stops painting its own background and every
@@ -180,3 +238,10 @@
 
 /* A heading inside a settings card. */
 .sub-h { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+/* Settings → Appearance → Font: the "Any installed font…" list. */
+.font-any { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.font-list { max-height: 216px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: max-content; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.font-item { padding: 5px 8px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); text-align: left; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.font-item:hover { background: var(--hover); }
+.font-item.active { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }

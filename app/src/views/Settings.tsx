@@ -3,7 +3,7 @@ import { GraduationCap } from "lucide-react";
 import { open as pickDialog } from "@tauri-apps/plugin-dialog";
 import { api, type BrowserChoice, type GraphicsSettings, type LimitSettings, type Msaa, type RenderMode, type Texture, type ThemeKind } from "../api";
 import { Btn, Field, Toggle } from "../components";
-import { FIXED_CORNERS, useApp } from "../store";
+import { FIXED_CORNERS, fontStack, useApp } from "../store";
 import { BackupDialog, ChangePasswordDialog, ConfirmDialog, ImportDialog, RestoreDialog, VaultSetupDialog } from "../dialogs";
 
 const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
@@ -36,13 +36,78 @@ const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
   { id: "Sunset", name: "Sunset", bg: "#6d2760", fg: "#ffb454" },
   { id: "FrutigerAero", name: "Frutiger Aero", bg: "#bfe9fb", fg: "#3fba4f" },
   { id: "Terminal", name: "Terminal", bg: "#050805", fg: "#39ff14" },
+  { id: "HighContrast", name: "High contrast", bg: "#000000", fg: "#ffff00" },
+  { id: "Paper", name: "Paper", bg: "#efe6d2", fg: "#9c4f2c" },
+  { id: "Forest", name: "Forest", bg: "#0e1a13", fg: "#3fcf8e" },
+  { id: "Indigo", name: "Indigo", bg: "#313338", fg: "#5b67f0" },
+  { id: "Neon", name: "Neon", bg: "#07070d", fg: "#00e5ff" },
+  { id: "Pastel", name: "Pastel", bg: "#fde4ec", fg: "#8c7fe4" },
 ];
 /** The picker's sections, in order. */
 const THEME_GROUPS: Array<[string, ThemeKind[]]> = [
-  ["Basics", ["System", "Light", "Dark", "Midnight"]],
-  ["Palettes", ["Mocha", "Macchiato", "Frappe", "Latte", "Nord", "Dracula", "Gruvbox", "RosePine", "Lineage", "TokyoNight", "OneDark", "SolarizedDark", "SolarizedLight", "Monokai", "Everforest", "Sakura"]],
-  ["Looks", ["Aurora", "Ocean", "Sunset", "Synthwave", "FrutigerAero", "WindowsVista", "WindowsXp", "Classic", "Terminal"]],
+  ["Basics", ["System", "Light", "Dark", "Midnight", "HighContrast"]],
+  ["Palettes", ["Mocha", "Macchiato", "Frappe", "Latte", "Nord", "Dracula", "Gruvbox", "RosePine", "Lineage", "TokyoNight", "OneDark", "SolarizedDark", "SolarizedLight", "Monokai", "Everforest", "Sakura", "Paper", "Forest", "Indigo"]],
+  ["Looks", ["Aurora", "Ocean", "Sunset", "Synthwave", "Neon", "Pastel", "FrutigerAero", "WindowsVista", "WindowsXp", "Classic", "Terminal"]],
 ];
+
+/** Fonts that come with Windows 10 and 11, by kind. `css` is the name the
+ *  page asks for when it differs from the installed family's name. */
+const FONT_GROUPS: Array<[string, Array<{ name: string; css?: string }>]> = [
+  ["Sans serif", [{ name: "Segoe UI Variable", css: "Segoe UI Variable Text" }, { name: "Segoe UI" }, { name: "Bahnschrift" }, { name: "Calibri" }, { name: "Candara" }, { name: "Corbel" }, { name: "Arial" }, { name: "Verdana" }, { name: "Tahoma" }, { name: "Trebuchet MS" }, { name: "Franklin Gothic Medium" }, { name: "Lucida Sans Unicode" }]],
+  ["Serif", [{ name: "Cambria" }, { name: "Constantia" }, { name: "Georgia" }, { name: "Palatino Linotype" }, { name: "Sitka Text" }, { name: "Times New Roman" }]],
+  ["Monospace", [{ name: "Cascadia Code" }, { name: "Cascadia Mono" }, { name: "Consolas" }, { name: "Lucida Console" }, { name: "Courier New" }]],
+  ["Handwriting", [{ name: "Ink Free" }, { name: "Segoe Print" }, { name: "Comic Sans MS" }]],
+];
+const CURATED_CSS = new Set(FONT_GROUPS.flatMap(([, fs]) => fs.map((f) => f.css ?? f.name)));
+/** Installed family -> the name a page draws it by, where they differ. */
+const CSS_NAME = new Map(FONT_GROUPS.flatMap(([, fs]) => fs.filter((f) => f.css).map((f) => [f.name, f.css!] as [string, string])));
+const ANY_FONT = "*any*";
+
+/** Settings → Appearance → Font: Windows' own fonts, each shown in its own
+ *  face, or any font installed on this PC from a filterable list. */
+function FontPicker({ value, onChange }: { value: string; onChange: (font: string) => void }) {
+  const [installed, setInstalled] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  useEffect(() => { api.listFonts().then(setInstalled).catch(() => {}); }, []);
+  const have = new Set(installed.map((f) => f.toLowerCase()));
+  // Until the list is in (or if it cannot be read), offer every Windows font.
+  const present = (name: string) => have.size === 0 || have.has(name.toLowerCase());
+  const q = filter.trim().toLowerCase();
+  const shown = q ? installed.filter((f) => f.toLowerCase().includes(q)) : installed;
+  return (
+    <>
+      <select className="select" value={value} style={value ? { fontFamily: fontStack(value) } : undefined}
+        onChange={(e) => { if (e.target.value === ANY_FONT) { setOpen(true); return; } setOpen(false); onChange(e.target.value); }}>
+        <option value="" style={{ fontFamily: "var(--font)" }}>Default (the theme's own)</option>
+        {FONT_GROUPS.map(([group, fonts]) => (
+          <optgroup key={group} label={group}>
+            {fonts.filter((f) => present(f.name)).map((f) => <option key={f.name} value={f.css ?? f.name} style={{ fontFamily: fontStack(f.css ?? f.name) }}>{f.name}</option>)}
+          </optgroup>
+        ))}
+        {value && !CURATED_CSS.has(value) && <optgroup label="Installed"><option value={value} style={{ fontFamily: fontStack(value) }}>{value}</option></optgroup>}
+        <option value={ANY_FONT}>Any installed font…</option>
+      </select>
+      {open && (
+        <>
+          <span />
+          <div className="font-any">
+            <div className="row">
+              <input className="input grow" autoFocus placeholder={`Filter ${installed.length} installed fonts`} value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)} />
+              <Btn sm kind="ghost" onClick={() => setOpen(false)}>Done</Btn>
+            </div>
+            <div className="font-list">
+              {shown.map((f) => (
+                <button key={f} type="button" title={f} className={`font-item ${value === (CSS_NAME.get(f) ?? f) ? "active" : ""}`} style={{ fontFamily: fontStack(CSS_NAME.get(f) ?? f) }} onClick={() => onChange(CSS_NAME.get(f) ?? f)}>{f}</button>
+              ))}
+              {shown.length === 0 && <div className="hint">{installed.length ? "No installed font matches." : "Reading the fonts on this PC…"}</div>}
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
 const ACCENTS = [0xcba6f7, 0x89b4fa, 0x94e2d5, 0xa6e3a1, 0xf9e2af, 0xfab387, 0xf38ba8, 0xeb6f92, 0xf5c2e7, 0x5b9be0];
 
 function Seg<T extends string>({ value, options, onChange, sm }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void; sm?: boolean }) {
@@ -193,6 +258,18 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
                 onBlur={(e) => { const m = e.target.value.trim().match(/^#?([0-9a-fA-F]{6})$/); if (m) void saveSettings({ accent: parseInt(m[1], 16) }); }} />
             </div>
           </Field>
+          <div className="kv">
+            <span>Font</span>
+            <FontPicker value={settings.font ?? ""} onChange={(font) => saveSettings({ font })} />
+            <span />
+            <div className="hint">Each font is shown in its own face. <b>Default</b> is the theme's font (Windows XP, Classic and Terminal have their own). Place IDs, job IDs and code stay monospace.</div>
+          </div>
+          <div className="kv">
+            <span>Text size</span>
+            <Seg sm value={String(settings.text_scale || 100)} options={[["90", "90%"], ["100", "100%"], ["110", "110%"], ["125", "125%"]]} onChange={(v) => saveSettings({ text_scale: Number(v) })} />
+            <span />
+            <div className="hint">Text and the controls around it grow together, like zooming a web page.</div>
+          </div>
           <div className="kv">
             <span>Rows</span>
             <Seg sm value={settings.density} options={[["Compact", "Compact"], ["Normal", "Normal"], ["Comfortable", "Comfortable"], ["Large", "Large"]]} onChange={(d) => saveSettings({ density: d })} />

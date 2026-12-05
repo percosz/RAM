@@ -57,9 +57,10 @@ const THEME_ATTR: Record<string, string> = {
   WindowsXp: "xp", WindowsVista: "vista", Classic: "classic",
   OneDark: "onedark", SolarizedDark: "solarized-dark", SolarizedLight: "solarized-light", Monokai: "monokai",
   Everforest: "everforest", Sakura: "sakura", Ocean: "ocean", Sunset: "sunset", FrutigerAero: "frutiger", Terminal: "terminal",
+  HighContrast: "contrast", Paper: "paper", Forest: "forest", Neon: "neon", Pastel: "pastel", Indigo: "indigo",
 };
 /** Themes whose look depends on their own corner shape; the Corners slider is ignored for them. */
-export const FIXED_CORNERS: Record<string, number> = { WindowsXp: 3, Classic: 0, Terminal: 0 };
+export const FIXED_CORNERS: Record<string, number> = { WindowsXp: 3, Classic: 0, Terminal: 0, Neon: 2 };
 /** The title bar's last known shade, so Windows is only told when it changes. */
 let titleBarDark: boolean | null = null;
 
@@ -91,6 +92,19 @@ function applyTheme(s: Settings, backdrop: string) {
   // The native title bar (and a Mica backdrop) follow the theme's shade.
   const dark = getComputedStyle(root).getPropertyValue("--scheme").trim() !== "light";
   if (dark !== titleBarDark) { titleBarDark = dark; api.setWindowTheme(dark).catch(() => {}); }
+  // Font: inline on :root, so it wins over a theme's own font. Monospace
+  // places use --mono and are left alone.
+  if (s.font) root.style.setProperty("--font", fontStack(s.font)); else root.style.removeProperty("--font");
+  const zoom = Math.max(75, Math.min(150, s.text_scale || 100));
+  if (zoom !== uiZoom) { uiZoom = zoom; api.setUiZoom(zoom).catch(() => {}); }
+}
+
+/** The page's zoom last sent to the window. 100 is what a new window has. */
+let uiZoom = 100;
+
+/** A CSS font stack that tries `family` first. */
+export function fontStack(family: string): string {
+  return `"${family.replace(/["\\]/g, "")}", "Segoe UI", system-ui, sans-serif`;
 }
 
 /** "Thornwick_Eli" → "Tho********" when hiding, like niccs' manager. */

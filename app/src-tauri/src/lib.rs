@@ -100,6 +100,8 @@ pub fn run() {
             cmd_backup::backup_restore,
             cmd_presence::presence_check,
             window::set_window_theme,
+            window::set_ui_zoom,
+            window::list_fonts,
             window::restart_app,
         ])
         .setup(|app| {

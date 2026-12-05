@@ -268,6 +268,21 @@ pub fn set_window_theme(app: AppHandle, dark: bool) {
     }
 }
 
+/// Settings → Appearance → Text size: the page's zoom, so text and the
+/// controls around it grow together and the layout stays in proportion.
+#[tauri::command]
+pub fn set_ui_zoom(app: AppHandle, percent: u32) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_zoom(f64::from(percent.clamp(75, 150)) / 100.0);
+    }
+}
+
+/// Font families installed on this PC, for Settings → Appearance → Font.
+#[tauri::command(async)]
+pub fn list_fonts() -> Vec<String> {
+    ram_win::fonts::installed_families()
+}
+
 /// Streamer mode: leaves the window out of every screen capture, or puts it
 /// back. Windows does this itself (`WDA_EXCLUDEFROMCAPTURE`, Windows 10
 /// version 2004 and newer): recorders, streams and screenshots get whatever

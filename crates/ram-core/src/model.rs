@@ -477,6 +477,18 @@ pub enum ThemeKind {
     FrutigerAero,
     /// Green on black in a monospace font.
     Terminal,
+    /// White and yellow on black with strong edges, for easy reading.
+    HighContrast,
+    /// Warm sepia paper with brown ink.
+    Paper,
+    /// Deep green with an emerald accent.
+    Forest,
+    /// Electric cyan and yellow on near-black, with glow.
+    Neon,
+    /// Soft pastel colours over a light wash.
+    Pastel,
+    /// Dark grey with an indigo accent, chat-app style.
+    Indigo,
 }
 
 impl ThemeKind {
@@ -486,7 +498,7 @@ impl ThemeKind {
         &[
             System, Light, Dark, Mocha, Macchiato, Frappe, Latte, Nord, Dracula, Gruvbox, RosePine, Lineage, TokyoNight, Midnight,
             Synthwave, Aurora, WindowsXp, WindowsVista, Classic, OneDark, SolarizedDark, SolarizedLight, Monokai, Everforest, Sakura,
-            Ocean, Sunset, FrutigerAero, Terminal,
+            Ocean, Sunset, FrutigerAero, Terminal, HighContrast, Paper, Forest, Neon, Pastel, Indigo,
         ]
     }
 
@@ -521,6 +533,12 @@ impl ThemeKind {
             ThemeKind::Sunset => "Sunset",
             ThemeKind::FrutigerAero => "Frutiger Aero",
             ThemeKind::Terminal => "Terminal",
+            ThemeKind::HighContrast => "High contrast",
+            ThemeKind::Paper => "Paper",
+            ThemeKind::Forest => "Forest",
+            ThemeKind::Neon => "Neon",
+            ThemeKind::Pastel => "Pastel",
+            ThemeKind::Indigo => "Indigo",
         }
     }
 }
@@ -626,6 +644,12 @@ pub struct Settings {
     /// on, in percent (lower is more see-through).
     #[serde(default = "default_backdrop_tint")]
     pub backdrop_tint: u32,
+    /// Font family for the whole window; empty uses the theme's own font.
+    /// Places, IDs and code stay monospace.
+    pub font: String,
+    /// Size of text and controls, in percent of normal (the page's zoom).
+    #[serde(default = "default_text_scale")]
+    pub text_scale: u32,
     /// Browser for Open Browser and sign-in: empty follows the Windows
     /// default; otherwise the full path of a Chromium-based browser.
     pub browser: String,
@@ -639,6 +663,10 @@ fn default_rejoin_max() -> u32 {
 
 fn default_backdrop_tint() -> u32 {
     70
+}
+
+fn default_text_scale() -> u32 {
+    100
 }
 
 fn default_presence_secs() -> u32 {
@@ -671,6 +699,8 @@ impl Default for Settings {
             notify_ended: true,
             memory_guard: true,
             backdrop_tint: default_backdrop_tint(),
+            font: String::new(),
+            text_scale: default_text_scale(),
             browser: String::new(),
             window: None,
             last_import_dir: String::new(),
@@ -851,4 +881,28 @@ pub struct ImportRecord {
     pub accounts_updated: u32,
     pub destinations_added: u32,
     pub skipped: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_without_font_fields_load_with_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"theme":"Nord","backdrop_tint":60}"#).unwrap();
+        assert_eq!(s.theme, ThemeKind::Nord);
+        assert_eq!(s.backdrop_tint, 60);
+        assert_eq!(s.font, "");
+        assert_eq!(s.text_scale, 100);
+    }
+
+    #[test]
+    fn every_theme_round_trips_and_has_a_label() {
+        for t in ThemeKind::all() {
+            let json = serde_json::to_string(t).unwrap();
+            assert_eq!(serde_json::from_str::<ThemeKind>(&json).unwrap(), *t);
+            assert!(!t.label().is_empty());
+        }
+        assert_eq!(ThemeKind::all().len(), 35);
+    }
 }

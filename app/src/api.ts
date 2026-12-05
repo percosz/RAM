@@ -51,7 +51,8 @@ export type ThemeKind =
   | "System" | "Light" | "Dark" | "Mocha" | "Macchiato" | "Frappe" | "Latte"
   | "Nord" | "Dracula" | "Gruvbox" | "RosePine" | "Lineage"
   | "TokyoNight" | "Midnight" | "Synthwave" | "Aurora" | "WindowsXp" | "WindowsVista" | "Classic"
-  | "OneDark" | "SolarizedDark" | "SolarizedLight" | "Monokai" | "Everforest" | "Sakura" | "Ocean" | "Sunset" | "FrutigerAero" | "Terminal";
+  | "OneDark" | "SolarizedDark" | "SolarizedLight" | "Monokai" | "Everforest" | "Sakura" | "Ocean" | "Sunset" | "FrutigerAero" | "Terminal"
+  | "HighContrast" | "Paper" | "Forest" | "Neon" | "Pastel" | "Indigo";
 
 export type Density = "Compact" | "Normal" | "Comfortable" | "Large";
 
@@ -89,6 +90,10 @@ export interface Settings {
   gpu_rendering: boolean;
   /** Percent of the theme's colour over the desktop when a backdrop is on. */
   backdrop_tint: number;
+  /** Font family for the window; "" uses the theme's own font. */
+  font: string;
+  /** Size of text and controls in percent (the page's zoom); 100 is normal. */
+  text_scale: number;
   /** "" follows the Windows default browser; otherwise a browser's full path. */
   browser: string;
   window: unknown;
@@ -244,6 +249,9 @@ export const api = {
   backupInspect: (path: string, password: string) => invoke<BackupInfo>("backup_inspect", { path, password }),
   backupRestore: (path: string, password: string) => invoke<string>("backup_restore", { path, password }),
   setWindowTheme: (dark: boolean) => invoke<void>("set_window_theme", { dark }),
+  setUiZoom: (percent: number) => invoke<void>("set_ui_zoom", { percent }),
+  /** Font families installed on this PC, sorted. */
+  listFonts: () => invoke<string[]>("list_fonts"),
   /** Asks Roblox right now who among `ids` is online or in a game. */
   presenceCheck: (ids: number[]) => invoke<PresenceView[]>("presence_check", { ids }),
   onPresence: (cb: () => void): Promise<UnlistenFn> => listen("presence-changed", () => cb()),

@@ -11,6 +11,9 @@ after an update; the release body on GitHub is generated from it.
 - **Memory guard** (Settings → Launching, on by default): before starting each client RAM checks there is room for it (about 3.5 GB). If not, the batch pauses for up to a minute, then stops with a message, instead of filling the PC until Windows starts closing programs.
 - **Close client** for an account (right-click, or the details pane while it is playing), and **Close all alts** for every client RAM launched except Main's. Clients closed this way are recorded as closed and never rejoined.
 - **Tile alt windows**: arrange every alt client in a grid on the main screen, once from the status bar or each time an alt joins (Settings → Running clients).
+- **Six new themes**: High contrast, Paper, Forest, Indigo, Neon and Pastel. Each works with the see-through window backdrop.
+- **Font** (Settings → Appearance): any font that comes with Windows, each shown in its own face, or any font installed on your PC from a searchable list. Default keeps the theme's own font; Place IDs and code stay monospace.
+- **Text size** (90 % to 125 %): makes text and controls larger or smaller together. Font and size change at once, with no restart.
 - **FAQ** in the README: why antivirus programs and SmartScreen warn, bans, where cookies are kept, memory per client, and more.
 
 ### Changed
