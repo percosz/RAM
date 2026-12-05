@@ -1,0 +1,57 @@
+# Download counts for the README badges.
+#
+# GitHub counts every file on a release, and most of those "downloads" are
+# the small latest.json that every installed copy fetches to check for
+# updates. This job counts only what people download to install RAM: the
+# installer (`*-setup.exe`) and the portable zip (`*-portable.zip`). It writes
+# two shields.io endpoint files to the `badges` branch, which the README reads.
+name: Badges
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: badges
+  cancel-in-progress: true
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Count installer and zip downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sum() { awk '{ s += $1 } END { print s + 0 }'; }
+          wanted='select(.name | test("(-setup\\.exe|-portable\\.zip)$"))'
+          total=$(gh api --paginate "repos/$REPO/releases" --jq ".[] | select(.draft | not) | .assets[] | $wanted | .download_count" | sum)
+          latest=$(gh api "repos/$REPO/releases/latest" --jq ".assets[] | $wanted | .download_count" | sum)
+          tag=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          echo "installer + zip downloads: all releases $total, latest ($tag) $latest"
+          mkdir out
+          printf '{"schemaVersion":1,"label":"Total Downloads","message":"%s","color":"2ea043"}\n' "$total" > out/downloads-total.json
+          printf '{"schemaVersion":1,"label":"Latest Release Downloads","message":"%s","color":"4c8eda"}\n' "$latest" > out/downloads-latest.json
+
+      - name: Publish to the badges branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd out
+          git init -q -b badges
+          git config user.name "RAM contributors"
+          git config user.email "251911912+percosz@users.noreply.github.com"
+          git add .
+          git commit -q -m "Download counts (installer and portable zip only)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" badges

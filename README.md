@@ -11,15 +11,15 @@ this is vibe coded!!!!!!!!! if you dont like it then i recomend using ic3wolfs a
 
 [![Download the latest release](https://img.shields.io/badge/Download%20latest%20release-2ea043?style=for-the-badge&logo=github&logoColor=white)](https://github.com/percosz/RAM/releases/latest)
 
-[![Total downloads](https://img.shields.io/github/downloads/percosz/RAM/total?label=Total%20Downloads&color=2ea043)](https://github.com/percosz/RAM/releases)
-[![Latest release downloads](https://img.shields.io/github/downloads/percosz/RAM/latest/total?label=Latest%20Release%20Downloads&color=4c8eda)](https://github.com/percosz/RAM/releases/latest)
+[![Total downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fpercosz%2FRAM%2Fbadges%2Fdownloads-total.json)](https://github.com/percosz/RAM/releases)
+[![Latest release downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fpercosz%2FRAM%2Fbadges%2Fdownloads-latest.json)](https://github.com/percosz/RAM/releases/latest)
 [![Latest release](https://img.shields.io/github/v/release/percosz/RAM?label=Latest%20Release&color=e8743b)](https://github.com/percosz/RAM/releases/latest)
 [![Build](https://github.com/percosz/RAM/actions/workflows/release.yml/badge.svg)](https://github.com/percosz/RAM/actions/workflows/release.yml)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 
-Download counts are GitHub's totals for every file on every release. They
-include the small update-check file each installed copy fetches, so they
-are higher than the number of installs.
+Download counts are installer and portable-zip downloads only, refreshed
+every few hours. The small update-check file every installed copy fetches is
+left out. An installer downloaded by the auto-updater still counts.
 
 ![Accounts](docs/screenshot-accounts.png)
 
