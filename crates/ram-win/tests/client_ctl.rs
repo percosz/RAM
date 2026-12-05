@@ -260,6 +260,22 @@ fn set_tiny_goes_below_the_minimum_and_restore_rect_puts_it_back() {
 }
 
 #[test]
+fn place_moves_and_sizes_into_a_tile_below_the_minimum() {
+    let window = TestWindow::open();
+    let pid = own_pid();
+    let style = window.style();
+    let (l, t, r, b) = client_ctl::work_area().expect("a work area");
+    assert!(r - l >= 640 && b - t >= 480, "work area {l},{t} {r},{b}");
+    // A cell of a 6 x 4 grid: smaller than the window's own minimum.
+    let (w, h) = ((r - l) / 6, (b - t) / 4);
+    assert_eq!(client_ctl::place(pid, l + w, t + h, w, h), Ok(true));
+    assert_eq!(window.rect(), (l + w, t + h, l + 2 * w, t + 2 * h));
+    assert_eq!(window.style(), style, "the frame style is back");
+    assert_ne!(client_ctl::foreground_pid(), Some(pid), "never takes focus");
+    assert!(client_ctl::place(pid, l, t, 0, 10).is_err());
+}
+
+#[test]
 fn set_tiny_brings_a_minimized_window_back_first() {
     let window = TestWindow::open();
     let pid = own_pid();
