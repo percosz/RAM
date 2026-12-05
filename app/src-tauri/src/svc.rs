@@ -1,6 +1,7 @@
 //! Windows-backed services the core vault and the importer/exporter need.
 
-use ram_core::vault::{Entropy, Protector};
+use ram_core::vault::{Entropy, HelloError, HelloSigner, Protector};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct WinEntropy;
 
@@ -39,11 +40,57 @@ impl ram_core::import::LegacyDecryptor for LegacyDpapi {
     }
 }
 
+/// Debug builds only: with `RAM_TEST_NO_HELLO` set, Windows Hello looks
+/// absent, so a test run never puts a Hello prompt on the screen.
+pub fn hello_off_for_tests() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("RAM_TEST_NO_HELLO").is_some()
+}
+
+/// Windows Hello can confirm the user (`UserConsentVerifier`).
+pub fn hello_available() -> bool {
+    !hello_off_for_tests() && ram_win::hello::is_available()
+}
+
+/// Windows Hello can hold the vault's key (`KeyCredentialManager`).
+pub fn hello_key_supported() -> bool {
+    !hello_off_for_tests() && ram_win::hello_key::is_supported()
+}
+
+/// The vault's Windows Hello key. Each signature shows the Hello prompt.
+pub struct WinHello;
+
+impl HelloSigner for WinHello {
+    fn sign(&self, challenge: &[u8], create: bool) -> Result<Vec<u8>, HelloError> {
+        if hello_off_for_tests() {
+            return Err(HelloError::Unavailable("turned off for this test run".into()));
+        }
+        ram_win::hello_key::sign(ram_win::hello_key::KEY_NAME, challenge, create)
+    }
+}
+
+static PROMPT_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// Runs `f` (which shows Windows Hello prompts) unless a prompt from RAM is
+/// already open: two at once would only confuse.
+pub fn one_prompt_at_a_time<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    if PROMPT_OPEN.swap(true, Ordering::SeqCst) {
+        return Err("A Windows Hello prompt from RAM is already open.".into());
+    }
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            PROMPT_OPEN.store(false, Ordering::SeqCst);
+        }
+    }
+    let _release = Release;
+    f()
+}
+
 /// Windows Hello confirmation attached to the main window; `Ok(true)` only
 /// on a positive result. Blocks: call from a worker thread, never the UI
 /// thread (the prompt needs the window's message loop).
 pub fn hello_confirm(hwnd: isize, message: &str) -> Result<bool, String> {
-    if !ram_win::hello::is_available() {
+    if !hello_available() {
         return Err("Windows Hello is not set up on this PC".to_string());
     }
     ram_win::hello::verify_for_window(hwnd, message).map_err(|e| e.to_string())

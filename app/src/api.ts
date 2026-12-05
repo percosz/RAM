@@ -104,13 +104,19 @@ export interface Game { place_id: number; universe_id: number | null; name: stri
 
 export interface VaultStatus {
   configured: boolean;
-  mode: "dpapi" | "password" | null;
+  /** "hello": locked to this PC's Windows Hello key; "dpapi": Windows account; "password": master password. */
+  mode: "dpapi" | "password" | "hello" | null;
   unlocked: boolean;
   cookies: number;
   auto_lock_secs: number;
   require_hello: boolean;
   hello_available: boolean;
+  /** Windows Hello can hold a key on this PC, so the vault can be locked to it. */
+  hello_key_supported: boolean;
 }
+
+/** What happened when the session started (the Windows Hello unlock, or the one-time switch). */
+export interface SessionStart { message: string; tone: "good" | "warn" | "bad" | ""; }
 
 export type Msaa = "Default" | "X1" | "X2" | "X4";
 export type Texture = "Default" | "Lowest" | "Low" | "Medium" | "High";
@@ -262,6 +268,12 @@ export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   vaultSetupDpapi: () => invoke<VaultStatus>("vault_setup_dpapi"),
   vaultSetupPassword: (password: string) => invoke<string>("vault_setup_password", { password }),
+  /** A new vault locked to this PC's Windows Hello key (Windows Hello asks a few times). */
+  vaultSetupHello: () => invoke<VaultStatus>("vault_setup_hello"),
+  /** Locks the unlocked vault to this PC's Windows Hello key; no password opens it afterwards. */
+  vaultLockToHello: () => invoke<VaultStatus>("vault_lock_to_hello"),
+  /** Once per run, after the window is up: the session's one Windows Hello unlock. */
+  vaultSessionStart: () => invoke<SessionStart>("vault_session_start"),
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
   vaultUnlockRecovery: (code: string) => invoke<VaultStatus>("vault_unlock_recovery", { code }),
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
@@ -269,6 +281,8 @@ export const api = {
   vaultRemove: () => invoke<VaultStatus>("vault_remove"),
   vaultOptions: (autoLockSecs: number, requireHello: boolean) => invoke<VaultStatus>("vault_options", { autoLockSecs, requireHello }),
   onVaultLocked: (cb: () => void): Promise<UnlistenFn> => listen("vault-locked", () => cb()),
+  /** A line about a Windows Hello prompt that is about to appear. */
+  onVaultNote: (cb: (text: string) => void): Promise<UnlistenFn> => listen<string>("vault-note", (e) => cb(e.payload)),
   /** Stores a pasted cookie after Roblox confirms it belongs to this account; returns the username. */
   cookieSet: (id: number, cookie: string) => invoke<string>("cookie_set", { id, cookie }),
   cookieRemove: (id: number) => invoke<void>("cookie_remove", { id }),
@@ -287,7 +301,7 @@ export const api = {
 
   importScan: (folder: string, password?: string) => invoke<PlanView>("import_scan", { folder, password: password ?? null }),
   importApply: (folder: string, selected: number[], withCookies: boolean, password?: string) => invoke<string>("import_apply", { folder, selected, withCookies, password: password ?? null }),
-  exportAccounts: (folder: string, withCookies: boolean) => invoke<string>("export_accounts", { folder, withCookies }),
+  exportAccounts: (folder: string, withCookies: boolean, masterPassword?: string) => invoke<string>("export_accounts", { folder, withCookies, masterPassword: masterPassword ?? null }),
   crashes: () => invoke<CrashRecord[]>("crashes_list"),
   crashesClear: () => invoke<void>("crashes_clear"),
   crashOpenLog: (id: number) => invoke<void>("crash_open_log", { id }),

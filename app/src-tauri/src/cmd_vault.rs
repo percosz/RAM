@@ -1,13 +1,12 @@
 //! Vault and cookie commands. Reveal is the only path that hands a raw
-//! cookie to the front-end, and it is gated by Windows Hello or the master
-//! password.
+//! cookie to the front-end, and it asks for a fresh Windows Hello check
+//! every time (the master password on a PC without Windows Hello).
 
 use crate::dto::{self, VaultStatus};
 use crate::state::{now, Shared};
-use crate::svc;
 use ram_core::model::AccountId;
 use ram_core::vault::VaultMode;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 fn lock<'a>(state: &'a State<'_, Shared>) -> Result<std::sync::MutexGuard<'a, crate::state::AppState>, String> {
     state.lock().map_err(|_| "application state is unavailable".to_string())
@@ -37,12 +36,41 @@ pub fn vault_setup_password(state: State<'_, Shared>, password: String) -> Resul
     Ok(code.display().to_string())
 }
 
+/// Sets up a new vault locked to this PC's Windows Hello key.
+#[tauri::command(async)]
+pub fn vault_setup_hello(state: State<'_, Shared>) -> Result<VaultStatus, String> {
+    crate::hello_flow::setup(&state)?;
+    Ok(dto::vault_status(&*lock(&state)?))
+}
+
+/// Locks the unlocked DPAPI or master-password vault to this PC's Windows
+/// Hello key (Settings → Security).
+#[tauri::command(async)]
+pub fn vault_lock_to_hello(state: State<'_, Shared>) -> Result<VaultStatus, String> {
+    crate::hello_flow::convert(&state)?;
+    Ok(dto::vault_status(&*lock(&state)?))
+}
+
+/// The page calls this once the window is up: unlocks a Windows Hello
+/// vault (the one prompt of the session) or makes the one-time offer to
+/// switch a DPAPI vault to Windows Hello.
+#[tauri::command(async)]
+pub fn vault_session_start(app: AppHandle, state: State<'_, Shared>) -> crate::hello_flow::SessionStart {
+    crate::hello_flow::session_start(&app, &state)
+}
+
 #[tauri::command(async)]
 pub fn vault_unlock(state: State<'_, Shared>, password: String) -> Result<VaultStatus, String> {
+    if lock(&state)?.vault.mode() == Some(VaultMode::Hello) {
+        // No lock held while the prompt is up.
+        crate::hello_flow::unlock(&state)?;
+        return Ok(dto::vault_status(&*lock(&state)?));
+    }
     let mut s = lock(&state)?;
     match s.vault.mode() {
         Some(VaultMode::Dpapi) => s.vault.unlock_dpapi(&crate::svc::WinProtector, now()).map_err(|e| e.to_string())?,
         Some(VaultMode::MasterPassword) => s.vault.unlock_password(&password, now()).map_err(|e| e.to_string())?,
+        Some(VaultMode::Hello) => return Err("Unlock with Windows Hello.".into()),
         None => return Err("No vault is set up.".into()),
     }
     Ok(dto::vault_status(&s))
@@ -138,46 +166,21 @@ pub fn cookie_remove(state: State<'_, Shared>, id: AccountId) -> Result<(), Stri
     s.vault.remove_secret(id).map_err(|e| e.to_string())
 }
 
-/// Returns the raw cookie after a Windows Hello or password confirmation.
+/// Returns the raw cookie after a fresh Windows Hello confirmation (or the
+/// master password on a PC without Windows Hello), every time.
 ///
 /// Runs off the UI thread (`async`): the Hello prompt is modal and needs the
 /// main window's message loop, so blocking the UI thread on it froze the app.
 #[tauri::command(async)]
 pub fn cookie_reveal(app: AppHandle, state: State<'_, Shared>, id: AccountId, password: Option<String>, what: Option<String>) -> Result<String, String> {
     let what = what.unwrap_or_else(|| "cookie".to_string());
+    if !lock(&state)?.vault.is_unlocked() {
+        return Err("Unlock the vault first.".into());
+    }
     // Gate first, holding no lock while the Hello prompt is up.
-    let (require_hello, master) = {
-        let s = lock(&state)?;
-        if !s.vault.is_unlocked() {
-            return Err("Unlock the vault first.".into());
-        }
-        (s.vault.require_hello_reveal(), s.vault.mode() == Some(VaultMode::MasterPassword))
-    };
-    let mut gated = false;
-    if require_hello && ram_win::hello::is_available() {
-        let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
-        let prompt = if what == "cookie" { "Confirm to copy a Roblox session cookie" } else { "Confirm to copy a Roblox password" };
-        match svc::hello_confirm(hwnd, prompt) {
-            Ok(true) => gated = true,
-            Ok(false) => return Err("Cancelled.".into()),
-            Err(e) => {
-                if let Ok(s) = lock(&state) {
-                    s.log.warn(&format!("Windows Hello prompt failed, falling back: {e}"));
-                }
-            }
-        }
-    }
+    let prompt = if what == "cookie" { "Confirm to copy a Roblox session cookie" } else { "Confirm to copy a Roblox password" };
+    crate::hello_flow::confirm_leaving(&app, &state, prompt, password.as_deref())?;
     let mut s = lock(&state)?;
-    if !gated {
-        if master {
-            match password {
-                Some(p) if s.vault.verify_password(&p) => {}
-                Some(_) => return Err("Incorrect master password.".into()),
-                None => return Err("PASSWORD_REQUIRED".into()),
-            }
-        }
-        // DPAPI vault without Hello: Windows sign-in already gated it.
-    }
     s.vault.touch(now());
     if what == "password" || what == "userpass" {
         let username = s.store.account(id).map(|a| a.username.clone()).unwrap_or_default();

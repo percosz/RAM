@@ -195,6 +195,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Headshots: public API, refreshed when missing or a day old.
     api.refreshAvatars().catch(() => {});
     const unsubs: Array<() => void> = [];
+    // The session's one Windows Hello prompt (unlocking a Hello vault, or the
+    // one-time switch of a Windows-account vault), now that the window is
+    // up. The backend runs it once per start of RAM; the note about prompts
+    // about to appear is listened for first.
+    api.onVaultNote((text) => toast(text, "warn"))
+      .then((u) => { unsubs.push(u); return api.vaultSessionStart(); })
+      .then((r) => { if (r.message) toast(r.message, r.tone || undefined); void refresh(); })
+      .catch(() => {});
     // A batch check fires one event per account; take one snapshot for the burst.
     let pending: number | null = null;
     const later = () => {

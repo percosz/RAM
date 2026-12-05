@@ -100,10 +100,17 @@ export function VaultGate({ children, what }: { children: ReactNode; what: strin
     return (
       <div className="gate">
         <p style={{ margin: 0 }}><b>Set up the cookie vault first.</b> {what} are encrypted at rest and never written to the plain data file.</p>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <Btn kind="primary" disabled={busy} onClick={async () => { setBusy(true); try { await api.vaultSetupDpapi(); await refresh(); toast("Vault ready (Windows account).", "good"); } catch (e) { toast(errText(e), "bad"); } finally { setBusy(false); } }}>Protect with my Windows account</Btn>
-          <span className="hint">Unlocks automatically for your Windows user, unreadable on any other PC. Prefer a master password? Settings → Security.</span>
-        </div>
+        {v.hello_key_supported ? (
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <Btn kind="primary" disabled={busy} onClick={async () => { setBusy(true); try { await api.vaultSetupHello(); await refresh(); toast("Vault ready, locked to this PC with Windows Hello.", "good"); } catch (e) { const t = errText(e); if (t !== "Cancelled.") toast(t, "bad"); } finally { setBusy(false); } }}>{busy ? "Waiting for Windows Hello…" : "Protect with Windows Hello"}</Btn>
+            <span className="hint">Locked to this PC: Windows Hello asks once each time RAM starts (a few times now, to make the key). Other choices: Settings → Security.</span>
+          </div>
+        ) : (
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <Btn kind="primary" disabled={busy} onClick={async () => { setBusy(true); try { await api.vaultSetupDpapi(); await refresh(); toast("Vault ready (Windows account).", "good"); } catch (e) { toast(errText(e), "bad"); } finally { setBusy(false); } }}>Protect with my Windows account</Btn>
+            <span className="hint">Unlocks automatically for your Windows user, unreadable on any other PC. Prefer a master password? Settings → Security.</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -307,13 +314,19 @@ export function RevealCookieDialog({ id, name, needPassword, onClose, what = "co
 }
 
 export function VaultSetupDialog({ onClose }: { onClose: () => void }) {
-  const { refresh, toast } = useApp();
-  const [mode, setMode] = useState<"dpapi" | "password">("dpapi");
+  const { refresh, toast, snap } = useApp();
+  const helloOk = !!snap?.vault.hello_key_supported;
+  const [mode, setMode] = useState<"hello" | "dpapi" | "password">(helloOk ? "hello" : "dpapi");
   const [pw, setPw] = useState(""); const [pw2, setPw2] = useState("");
   const [recovery, setRecovery] = useState<string | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
     try {
+      if (mode === "hello") {
+        setBusy(true);
+        try { await api.vaultSetupHello(); } finally { setBusy(false); }
+        toast("Vault ready, locked to this PC with Windows Hello.", "good"); await refresh(); onClose(); return;
+      }
       if (mode === "dpapi") { await api.vaultSetupDpapi(); toast("Vault ready (Windows account).", "good"); await refresh(); onClose(); return; }
       if (pw !== pw2) { setErr("The passwords do not match."); return; }
       const code = await api.vaultSetupPassword(pw);
@@ -327,12 +340,15 @@ export function VaultSetupDialog({ onClose }: { onClose: () => void }) {
     </Modal>
   );
   return (
-    <Modal title="Set up cookie vault" onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" onClick={submit} disabled={mode === "password" && pw.length < 8}>Set up</Btn></>}>
+    <Modal title="Set up cookie vault" onClose={busy ? () => {} : onClose} footer={<><Btn onClick={onClose} disabled={busy}>Cancel</Btn><Btn kind="primary" onClick={submit} disabled={busy || (mode === "password" && pw.length < 8)}>{busy ? "Waiting for Windows Hello…" : "Set up"}</Btn></>}>
       <div className="row" style={{ gap: 6 }}>
+        {helloOk && <Btn kind={mode === "hello" ? "primary" : undefined} onClick={() => setMode("hello")}>Windows Hello</Btn>}
         <Btn kind={mode === "dpapi" ? "primary" : undefined} onClick={() => setMode("dpapi")}>Windows account</Btn>
         <Btn kind={mode === "password" ? "primary" : undefined} onClick={() => setMode("password")}>Master password</Btn>
       </div>
-      {mode === "dpapi" ? (
+      {mode === "hello" ? (
+        <p className="muted" style={{ margin: 0 }}>Locked to a Windows Hello key kept in this PC's security chip: a copy of the vault is useless anywhere else, and no password opens it. RAM asks for Windows Hello once each time it starts (a few times now, to make and check the key). If Windows is reinstalled or the PIN is reset, only a backup gets the cookies back.</p>
+      ) : mode === "dpapi" ? (
         <p className="muted" style={{ margin: 0 }}>Protected with Windows data protection (DPAPI): unlocks automatically for your Windows user and is unreadable on any other PC or account. Reveal/copy still ask for Windows Hello when available.</p>
       ) : <>
         <p className="muted" style={{ margin: 0 }}>Argon2id + AES‑256‑GCM. The vault locks after 15 minutes idle and needs the password to unlock. You get a one‑time recovery code.</p>
@@ -347,11 +363,22 @@ export function VaultSetupDialog({ onClose }: { onClose: () => void }) {
 export function VaultUnlockDialog({ onClose }: { onClose: () => void }) {
   const { snap, toast } = useApp();
   const [pw, setPw] = useState(""); const [code, setCode] = useState(""); const [useCode, setUseCode] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
+    setBusy(true);
     try { if (useCode) await api.vaultUnlockRecovery(code); else await api.vaultUnlock(pw); toast("Vault unlocked.", "good"); onClose(); }
-    catch (e) { setErr(errText(e)); }
+    catch (e) { const t = errText(e); setErr(t === "Cancelled." ? "Windows Hello was cancelled; the vault is still locked." : t); }
+    finally { setBusy(false); }
   };
+  if (snap?.vault.mode === "hello") {
+    // Locked to this PC's Windows Hello key: no password opens it.
+    return (
+      <Modal title="Unlock vault" onClose={busy ? () => {} : onClose} footer={<><Btn onClick={onClose} disabled={busy}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={submit}>{busy ? "Waiting for Windows Hello…" : "Unlock with Windows Hello"}</Btn></>}>
+        <p className="muted" style={{ margin: 0 }}>The vault is locked to this PC with Windows Hello. Once unlocked it stays open until RAM closes{snap.vault.auto_lock_secs ? " or sits idle for a while" : ""}, so launches do not ask again.</p>
+        {err && <div className="bad">{err}</div>}
+      </Modal>
+    );
+  }
   if (snap?.vault.mode === "dpapi") {
     // DPAPI vaults unlock without a password.
     return (
@@ -369,6 +396,50 @@ export function VaultUnlockDialog({ onClose }: { onClose: () => void }) {
         <Field label="Recovery code"><input className="input mono" autoFocus value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX" /></Field>
       )}
       <Btn kind="ghost" sm onClick={() => setUseCode((v) => !v)}>{useCode ? "Use the password instead" : "Forgot it? Use the recovery code"}</Btn>
+      {err && <div className="bad">{err}</div>}
+    </Modal>
+  );
+}
+
+/** The one-time switch of a Windows-account or master-password vault to
+ *  this PC's Windows Hello key, with what it costs and a backup first. */
+export function HelloSwitchDialog({ onClose }: { onClose: () => void }) {
+  const { snap, refresh, toast } = useApp();
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [backup, setBackup] = useState(false);
+  const v = snap?.vault;
+  const run = async () => {
+    setErr(""); setBusy(true);
+    try { await api.vaultLockToHello(); await refresh(); toast("The vault is now locked to this PC with Windows Hello.", "good"); onClose(); }
+    catch (e) { const t = errText(e); setErr(t === "Cancelled." ? "Windows Hello was cancelled. Nothing was changed." : t); }
+    finally { setBusy(false); }
+  };
+  if (backup) return <BackupDialog onClose={() => setBackup(false)} />;
+  return (
+    <Modal title="Lock the vault to this PC with Windows Hello" onClose={busy ? () => {} : onClose}
+      footer={<><Btn onClick={onClose} disabled={busy}>Cancel</Btn><Btn disabled={busy} onClick={() => setBackup(true)}>Back up first…</Btn><Btn kind="primary" disabled={busy || !v?.unlocked} onClick={run}>{busy ? "Waiting for Windows Hello…" : "Lock to this PC"}</Btn></>}>
+      <p style={{ margin: 0 }}>The vault's key gets wrapped by a Windows Hello key kept in this PC's security chip (TPM). A copy of the vault file is then useless anywhere else, and other programs cannot open it without a Windows Hello prompt on your screen.</p>
+      <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>
+        <li>Windows Hello asks a few times now (to make the key and check it twice), then once each time RAM starts. Launching does not ask.</li>
+        <li>{v?.mode === "password" ? "The master password and the recovery code stop working: no password opens the vault any more." : "No password opens the vault."}</li>
+        <li><b>If Windows is reinstalled, the TPM is cleared or the Windows Hello PIN is reset, the vault can never be opened again.</b> The only way back is a backup made with a password, so make one first.</li>
+        <li>Software running with administrator rights can still get around it.</li>
+      </ul>
+      {!v?.unlocked && <div className="warn">Unlock the vault first.</div>}
+      {err && <div className="bad">{err}</div>}
+    </Modal>
+  );
+}
+
+/** Asks for the master password (a PC without Windows Hello, before cookies leave RAM). */
+export function MasterPasswordDialog({ title, onSubmit, onClose }: { title: string; onSubmit: (password: string) => Promise<void>; onClose: () => void }) {
+  const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try { await onSubmit(pw); onClose(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={title} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !pw} onClick={submit}>Confirm</Btn></>}>
+      <Field label="Master password"><input className="input" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && pw && submit()} /></Field>
       {err && <div className="bad">{err}</div>}
     </Modal>
   );

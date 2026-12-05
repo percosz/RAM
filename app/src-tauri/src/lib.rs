@@ -11,6 +11,7 @@ mod cmd_presence;
 mod cmd_update;
 mod cmd_vault;
 mod dto;
+mod hello_flow;
 mod state;
 mod svc;
 mod window;
@@ -20,6 +21,10 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 pub fn run() {
+    // Before anything is decrypted: other programs running as this user may
+    // no longer open RAM.exe to read its memory (only to see it, wait for it
+    // and end it). Logged once the log exists.
+    let hardened = ram_win::harden::restrict_own_process();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -45,6 +50,9 @@ pub fn run() {
             cmd_vault::vault_status,
             cmd_vault::vault_setup_dpapi,
             cmd_vault::vault_setup_password,
+            cmd_vault::vault_setup_hello,
+            cmd_vault::vault_lock_to_hello,
+            cmd_vault::vault_session_start,
             cmd_vault::vault_unlock,
             cmd_vault::vault_unlock_recovery,
             cmd_vault::vault_lock,
@@ -104,7 +112,7 @@ pub fn run() {
             window::list_fonts,
             window::restart_app,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             // The window is created here, not from the configuration, so it
             // can be made see-through when a backdrop is turned on.
             let build = ram_win::launcher_info::windows_build();
@@ -116,6 +124,10 @@ pub fn run() {
             let gpu = window::gpu_for_this_run(gpu, std::env::var(window::GPU_OVERRIDE).ok().as_deref());
             let backdrop = window::create_main(app.handle(), &wanted, build, on_top, gpu, streamer)?;
             if let Ok(mut s) = app.state::<Shared>().lock() {
+                match &hardened {
+                    Ok(()) => s.log.info("process: other programs can no longer read RAM's memory"),
+                    Err(e) => s.log.warn(&format!("process: could not restrict access to RAM's memory: {e}")),
+                }
                 s.backdrop = backdrop;
                 s.windows_build = build;
                 if !backdrop.is_empty() {

@@ -4,7 +4,7 @@ import { open as pickDialog } from "@tauri-apps/plugin-dialog";
 import { api, type BrowserChoice, type GraphicsSettings, type LimitSettings, type Msaa, type RenderMode, type Texture, type ThemeKind } from "../api";
 import { Btn, Field, Toggle } from "../components";
 import { FIXED_CORNERS, fontStack, useApp } from "../store";
-import { BackupDialog, ChangePasswordDialog, ConfirmDialog, ImportDialog, RestoreDialog, VaultSetupDialog } from "../dialogs";
+import { BackupDialog, ChangePasswordDialog, ConfirmDialog, HelloSwitchDialog, ImportDialog, MasterPasswordDialog, RestoreDialog, VaultSetupDialog } from "../dialogs";
 
 const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
   { id: "System", name: "System", bg: "#1e1f22", fg: "#f5f5f4" },
@@ -168,7 +168,9 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
   const [bwBusy, setBwBusy] = useState(false);
   useEffect(() => { api.listBrowsers().then(setBrowsers).catch(() => {}); }, []);
   useEffect(() => { if (snap) setBw(snap.limits.bandwidth_kbps ? String(snap.limits.bandwidth_kbps) : ""); }, [snap?.limits.bandwidth_kbps]);
-  const [dlg, setDlg] = useState<null | "setup" | "change" | "removeVault" | "import" | "backup" | "restore">(null);
+  const [dlg, setDlg] = useState<null | "setup" | "change" | "removeVault" | "import" | "backup" | "restore" | "hello">(null);
+  const [exportPwDir, setExportPwDir] = useState<string | null>(null);
+  const [helloBusy, setHelloBusy] = useState(false);
   const [exportCookies, setExportCookies] = useState(false);
   const [checkMsg, setCheckMsg] = useState("");
   const [flagsText, setFlagsText] = useState<string | null>(null);
@@ -199,7 +201,20 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
     if (exportCookies && !v.unlocked) { onNeedUnlock(); return; }
     const dir = await pickDialog({ directory: true, title: "Choose where to write AccountData.json" });
     if (!dir || Array.isArray(dir)) return;
-    try { toast(await api.exportAccounts(dir, exportCookies), "good"); } catch (e) { toast(String(e), "bad"); }
+    try { toast(await api.exportAccounts(dir, exportCookies), "good"); }
+    catch (e) {
+      const t = String(e);
+      // A fresh Windows Hello check guards cookies leaving RAM; without
+      // Windows Hello a master-password vault asks for its password.
+      if (t === "PASSWORD_REQUIRED") setExportPwDir(dir);
+      else if (t !== "Cancelled.") toast(t, "bad");
+    }
+  };
+  const unlockHello = async () => {
+    setHelloBusy(true);
+    try { await api.vaultUnlock(""); await refresh(); toast("Vault unlocked.", "good"); }
+    catch (e) { const t = String(e); toast(t === "Cancelled." ? "Windows Hello was cancelled; the vault is still locked." : t, t === "Cancelled." ? "warn" : "bad"); }
+    finally { setHelloBusy(false); }
   };
   const render = (patch: Partial<GraphicsSettings["render"]>) => saveGraphics({ render: { ...g.render, ...patch } });
   const saveFlags = async () => {
@@ -447,20 +462,30 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
         <div className="card-b">
           <div className="hint">
             {!v.configured ? "Not set up. Stored cookies let RAM launch, check and open the browser as each account without signing in again." :
+              v.mode === "hello" ? `Locked to this PC with Windows Hello (TPM key), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.` :
               v.mode === "dpapi" ? `Windows account (DPAPI), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.` :
               `Master password (Argon2id + AES‑256‑GCM), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.`}
           </div>
           <div className="row" style={{ flexWrap: "wrap" }}>
             {!v.configured && <Btn kind="primary" onClick={() => setDlg("setup")}>Set up vault…</Btn>}
-            {v.configured && !v.unlocked && <Btn kind="primary" onClick={onNeedUnlock}>Unlock</Btn>}
+            {v.configured && !v.unlocked && (v.mode === "hello"
+              ? <Btn kind="primary" disabled={helloBusy} onClick={unlockHello}>{helloBusy ? "Waiting for Windows Hello…" : "Unlock with Windows Hello"}</Btn>
+              : <Btn kind="primary" onClick={onNeedUnlock}>Unlock</Btn>)}
             {v.configured && v.unlocked && <Btn onClick={async () => { await api.vaultLock(); await refresh(); }}>Lock</Btn>}
             {v.configured && v.mode === "password" && <Btn onClick={() => setDlg("change")}>Change password…</Btn>}
+            {v.configured && v.mode !== "hello" && v.hello_key_supported && <Btn onClick={() => (v.unlocked ? setDlg("hello") : onNeedUnlock())}>Lock the vault to this PC with Windows Hello</Btn>}
             {v.configured && <Btn kind="danger" onClick={() => setDlg("removeVault")}>Remove vault…</Btn>}
           </div>
           {v.configured && (
             <>
-              <Toggle checked={v.require_hello} onChange={(c) => api.vaultOptions(v.auto_lock_secs, c).then(refresh)} label="Require Windows Hello to reveal or copy a cookie" hint={v.hello_available ? "Windows Hello is available on this PC." : "Windows Hello is not set up on this PC; the master password is asked instead."} />
-              {v.mode === "password" && (
+              <div className="hint">
+                {v.hello_available
+                  ? "Copying a cookie or password, backing up and exporting cookies always ask for Windows Hello first."
+                  : v.mode === "password" ? "Copying a cookie or password, backing up and exporting cookies ask for the master password (Windows Hello is not set up on this PC)." : "Windows Hello is not set up on this PC, so copying and backing up are not asked again."}
+              </div>
+              {v.mode === "hello" && <div className="hint">Unlocked once per start of RAM. Malware with administrator rights can get around it, and a Windows reinstall, a cleared TPM or a reset Windows Hello PIN makes the vault unopenable: keep a password backup (Data → Back up everything).</div>}
+              {v.mode !== "hello" && v.hello_key_supported && <div className="hint">Locking it to this PC makes a copy of the vault useless elsewhere and stops other programs opening it without a Windows Hello prompt.</div>}
+              {(v.mode === "password" || v.mode === "hello") && (
                 <div className="kv">
                   <span>Lock after idle (minutes)</span>
                   <input className="input" type="number" min={0} max={1440} defaultValue={Math.round(v.auto_lock_secs / 60)} key={v.auto_lock_secs}
@@ -508,6 +533,8 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
       {dlg === "change" && <ChangePasswordDialog onClose={() => setDlg(null)} />}
       {dlg === "import" && <ImportDialog onClose={() => setDlg(null)} />}
       {dlg === "backup" && <BackupDialog onClose={() => setDlg(null)} />}
+      {dlg === "hello" && <HelloSwitchDialog onClose={() => { setDlg(null); void refresh(); }} />}
+      {exportPwDir && <MasterPasswordDialog title="Export cookies" onSubmit={async (pw) => { toast(await api.exportAccounts(exportPwDir, exportCookies, pw), "good"); }} onClose={() => setExportPwDir(null)} />}
       {dlg === "restore" && <RestoreDialog onClose={() => { setDlg(null); void refresh(); }} />}
       {dlg === "removeVault" && <ConfirmDialog danger title="Remove vault" text={`Delete the vault and all ${v.cookies} stored cookie(s) from this PC? This cannot be undone. Accounts stay in the list.`} onYes={async () => { await api.vaultRemove(); await refresh(); }} onClose={() => setDlg(null)} />}
     </div>

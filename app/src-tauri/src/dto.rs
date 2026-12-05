@@ -49,6 +49,9 @@ pub struct VaultStatus {
     pub auto_lock_secs: u32,
     pub require_hello: bool,
     pub hello_available: bool,
+    /// Windows Hello can hold a key on this PC, so the vault can be locked
+    /// to it.
+    pub hello_key_supported: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -104,12 +107,14 @@ pub fn vault_status(s: &AppState) -> VaultStatus {
         mode: s.vault.mode().map(|m| match m {
             ram_core::vault::VaultMode::Dpapi => "dpapi".to_string(),
             ram_core::vault::VaultMode::MasterPassword => "password".to_string(),
+            ram_core::vault::VaultMode::Hello => "hello".to_string(),
         }),
         unlocked: s.vault.is_unlocked(),
         cookies: s.vault.accounts_with_secret().len(),
         auto_lock_secs: s.vault.auto_lock_secs(),
         require_hello: s.vault.require_hello_reveal(),
-        hello_available: ram_win::hello::is_available(),
+        hello_available: crate::svc::hello_available(),
+        hello_key_supported: crate::svc::hello_key_supported(),
     }
 }
 

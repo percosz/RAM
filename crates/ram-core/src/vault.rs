@@ -1,9 +1,17 @@
 //! Encrypted secret vault for Roblox session cookies.
 //!
 //! Each cookie is encrypted with a random 256-bit data key (DEK) using
-//! AES-256-GCM. The DEK itself is wrapped one of two ways, chosen when the
-//! vault is first set up:
+//! AES-256-GCM. The DEK itself is wrapped one of three ways:
 //!
+//! - **Windows Hello (this PC only).** The DEK is wrapped with a key derived
+//!   (HKDF-SHA256) from a Windows Hello signature over a random challenge
+//!   kept in the vault file. The signing key is made by Windows Hello
+//!   (`KeyCredentialManager`), lives in the TPM and cannot be exported, and
+//!   every signature needs the user at the Hello prompt. RSA PKCS#1 v1.5
+//!   signing is deterministic, so the same challenge always gives the same
+//!   wrap key. A copy of the file is useless anywhere else, and no password
+//!   opens it. Existing vaults are converted to this once (see
+//!   [`Vault::convert_to_hello`]).
 //! - **Windows data protection (DPAPI).** The DEK is protected with the
 //!   signed-in Windows account, so the vault unlocks automatically for that
 //!   user on that machine and is unreadable anywhere else. No password.
@@ -19,7 +27,8 @@
 //! unlocked.
 //!
 //! Platform services are injected so the core stays testable: `Entropy`
-//! supplies operating-system randomness and `Protector` performs DPAPI.
+//! supplies operating-system randomness, `Protector` performs DPAPI and
+//! `HelloSigner` signs with the Windows Hello key.
 
 #![allow(clippy::type_complexity)]
 
@@ -45,6 +54,37 @@ pub trait Protector {
     fn unprotect(&self, data: &[u8]) -> std::result::Result<Vec<u8>, String>;
 }
 
+/// Signs with this PC's Windows Hello key. Every call shows the Windows
+/// Hello prompt and blocks until the user answers.
+pub trait HelloSigner {
+    /// Signs `challenge`. With `create` the key is made first when it does
+    /// not exist yet (setting up or converting a vault); unlocking only
+    /// opens the existing key, so a lost key is reported, never replaced.
+    fn sign(&self, challenge: &[u8], create: bool) -> std::result::Result<Vec<u8>, HelloError>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelloError {
+    /// The user closed the prompt.
+    Cancelled,
+    /// The key does not exist (Windows reinstalled, TPM cleared, PIN reset).
+    KeyMissing,
+    /// Windows Hello is not set up, not supported or turned off.
+    Unavailable(String),
+    Failed(String),
+}
+
+impl From<HelloError> for VaultError {
+    fn from(e: HelloError) -> Self {
+        match e {
+            HelloError::Cancelled => VaultError::Cancelled,
+            HelloError::KeyMissing => VaultError::HelloKeyMissing,
+            HelloError::Unavailable(m) => VaultError::HelloUnavailable(m),
+            HelloError::Failed(m) => VaultError::HelloFailed(m),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultError {
     /// The vault is locked; unlock it first.
@@ -63,6 +103,18 @@ pub enum VaultError {
     /// The vault file is from a newer version.
     NewerVersion(u32),
     Corrupt(String),
+    /// The Windows Hello prompt was closed.
+    Cancelled,
+    /// The vault's Windows Hello key is gone from this PC.
+    HelloKeyMissing,
+    HelloUnavailable(String),
+    HelloFailed(String),
+    /// The Windows Hello signature did not open the vault: the key is not
+    /// the one the vault was locked with (another PC, or a new key).
+    HelloWrongKey,
+    /// Two signatures of the same challenge differed, so the key cannot be
+    /// trusted to open the vault again; nothing was changed.
+    HelloUnstable,
 }
 
 impl fmt::Display for VaultError {
@@ -79,6 +131,18 @@ impl fmt::Display for VaultError {
             VaultError::Io(e) => write!(f, "the vault file could not be read or written ({e})"),
             VaultError::NewerVersion(v) => write!(f, "the vault file is version {v}, newer than this build"),
             VaultError::Corrupt(e) => write!(f, "the vault file is damaged ({e})"),
+            VaultError::Cancelled => write!(f, "Cancelled."),
+            VaultError::HelloKeyMissing => write!(
+                f,
+                "the vault's Windows Hello key is no longer on this PC (Windows was reinstalled, the TPM was cleared or the PIN was reset); restore a backup"
+            ),
+            VaultError::HelloUnavailable(e) => write!(f, "Windows Hello is not available ({e})"),
+            VaultError::HelloFailed(e) => write!(f, "Windows Hello failed ({e})"),
+            VaultError::HelloWrongKey => write!(f, "this PC's Windows Hello key does not open the vault"),
+            VaultError::HelloUnstable => write!(
+                f,
+                "Windows Hello gave two different signatures for the same data, so the vault was left as it was"
+            ),
         }
     }
 }
@@ -87,7 +151,17 @@ impl std::error::Error for VaultError {}
 
 pub type Result<T> = std::result::Result<T, VaultError>;
 
-pub const VAULT_VERSION: u32 = 1;
+/// The newest vault file format this build reads. A Windows Hello vault is
+/// written as version 2 (older builds then say "newer version" instead of
+/// "damaged"); DPAPI and master-password vaults stay version 1, so an older
+/// build still opens them.
+pub const VAULT_VERSION: u32 = 2;
+const HELLO_VERSION: u32 = 2;
+const CLASSIC_VERSION: u32 = 1;
+/// Bytes of the random challenge the Windows Hello key signs.
+pub const HELLO_CHALLENGE_LEN: usize = 32;
+/// HKDF "info" for the Windows Hello wrap key.
+const HELLO_INFO: &[u8] = b"RAM vault: Windows Hello wrap key v1";
 const DEK_LEN: usize = 32;
 const KEY_LEN: usize = 32;
 const NONCE_LEN: usize = 12;
@@ -103,6 +177,15 @@ const ARGON_P_COST: u32 = 1;
 pub enum VaultMode {
     Dpapi,
     MasterPassword,
+    /// Locked to this PC's Windows Hello key.
+    Hello,
+}
+
+fn version_for(mode: VaultMode) -> u32 {
+    match mode {
+        VaultMode::Hello => HELLO_VERSION,
+        VaultMode::Dpapi | VaultMode::MasterPassword => CLASSIC_VERSION,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,6 +209,17 @@ struct Wrapped {
     blob: String,
 }
 
+/// A DEK wrapped by the Windows Hello key (Hello mode).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct HelloWrapped {
+    /// The random challenge the Hello key signs. The signature itself is
+    /// never stored.
+    challenge: String,
+    /// nonce(12) followed by the AES-256-GCM ciphertext of the DEK, under
+    /// HKDF-SHA256(signature).
+    blob: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct VaultFile {
     version: u32,
@@ -141,6 +235,10 @@ struct VaultFile {
     /// Recovery-code-wrapped DEK (master-password mode, optional).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dek_recovery: Option<Wrapped>,
+    /// Windows-Hello-wrapped DEK (Hello mode; briefly also beside the old
+    /// key while a vault is being converted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dek_hello: Option<HelloWrapped>,
     /// Seconds of inactivity before auto-lock. 0 never locks.
     #[serde(default)]
     auto_lock_secs: u32,
@@ -251,12 +349,13 @@ impl Vault {
         let dek = random_key(entropy);
         let protected = protector.protect(&dek).map_err(VaultError::Protector)?;
         self.file = Some(VaultFile {
-            version: VAULT_VERSION,
+            version: version_for(VaultMode::Dpapi),
             mode: VaultMode::Dpapi,
             kdf: Kdf::default(),
             dek_dpapi: Some(to_hex(&protected)),
             dek_password: None,
             dek_recovery: None,
+            dek_hello: None,
             auto_lock_secs,
             require_hello_reveal: true,
             secrets: BTreeMap::new(),
@@ -284,12 +383,13 @@ impl Vault {
         let recovery = RecoveryCode::generate(entropy);
         let dek_recovery = wrap(&dek, recovery.canonical().as_bytes(), &kdf, entropy)?;
         self.file = Some(VaultFile {
-            version: VAULT_VERSION,
+            version: version_for(VaultMode::MasterPassword),
             mode: VaultMode::MasterPassword,
             kdf,
             dek_dpapi: None,
             dek_password: Some(dek_password),
             dek_recovery: Some(dek_recovery),
+            dek_hello: None,
             auto_lock_secs,
             require_hello_reveal: true,
             secrets: BTreeMap::new(),
@@ -298,6 +398,171 @@ impl Vault {
         self.dek = Some(Zeroizing::new(dek));
         self.save()?;
         Ok(recovery)
+    }
+
+    /// Creates a vault locked to this PC's Windows Hello key and leaves it
+    /// unlocked. `challenge` and `key` come from [`new_hello_challenge`] and
+    /// [`hello_key_checked`] (signed twice, outside any lock).
+    pub fn setup_hello(&mut self, challenge: &[u8], key: &[u8; KEY_LEN], entropy: &dyn Entropy, auto_lock_secs: u32) -> Result<()> {
+        if self.is_configured() {
+            return Err(VaultError::AlreadyConfigured);
+        }
+        let dek = random_key(entropy);
+        let dek_hello = hello_wrap(&dek, challenge, key, entropy)?;
+        self.file = Some(VaultFile {
+            version: version_for(VaultMode::Hello),
+            mode: VaultMode::Hello,
+            kdf: Kdf::default(),
+            dek_dpapi: None,
+            dek_password: None,
+            dek_recovery: None,
+            dek_hello: Some(dek_hello),
+            auto_lock_secs,
+            require_hello_reveal: true,
+            secrets: BTreeMap::new(),
+            passwords: BTreeMap::new(),
+        });
+        self.dek = Some(Zeroizing::new(dek));
+        self.save()?;
+        Ok(())
+    }
+
+    // ---- Windows Hello ---------------------------------------------------
+
+    /// The challenge a Hello vault's key signs to unlock it.
+    pub fn hello_challenge(&self) -> Option<Vec<u8>> {
+        let file = self.file.as_ref()?;
+        if file.mode != VaultMode::Hello {
+            return None;
+        }
+        from_hex(&file.dek_hello.as_ref()?.challenge).ok()
+    }
+
+    /// Unlocks a Hello vault with a wrap key from [`hello_key`] over
+    /// [`Vault::hello_challenge`].
+    pub fn unlock_with_hello_key(&mut self, key: &[u8; KEY_LEN], now: i64) -> Result<()> {
+        let file = self.file.as_ref().ok_or(VaultError::NotConfigured)?;
+        if file.mode != VaultMode::Hello {
+            return Err(VaultError::WrongMode);
+        }
+        let wrapped = file.dek_hello.as_ref().ok_or(VaultError::Corrupt("missing Windows Hello key".into()))?;
+        let dek = hello_unwrap(wrapped, key)?;
+        self.set_dek(dek.to_vec(), now)
+    }
+
+    /// Signs the vault's challenge (one Windows Hello prompt) and unlocks.
+    /// The key is only opened, never created.
+    pub fn unlock_hello(&mut self, signer: &dyn HelloSigner, now: i64) -> Result<()> {
+        let challenge = match self.mode() {
+            None => return Err(VaultError::NotConfigured),
+            Some(VaultMode::Hello) => self.hello_challenge().ok_or(VaultError::Corrupt("missing Windows Hello challenge".into()))?,
+            Some(_) => return Err(VaultError::WrongMode),
+        };
+        let key = hello_key(signer, &challenge, false)?;
+        self.unlock_with_hello_key(&key, now)
+    }
+
+    /// True when `key` opens this Hello vault (a fresh signature, used to
+    /// confirm the user without changing the lock state).
+    pub fn hello_key_opens(&self, key: &[u8; KEY_LEN]) -> bool {
+        let Some(file) = self.file.as_ref() else { return false };
+        match (&file.dek_hello, file.mode) {
+            (Some(w), VaultMode::Hello) => hello_unwrap(w, key).is_ok(),
+            _ => false,
+        }
+    }
+
+    /// Converts an unlocked DPAPI or master-password vault to a Windows Hello
+    /// vault, keeping every cookie and password (the DEK does not change).
+    ///
+    /// `key` must come from [`hello_key_checked`] over `challenge`: two
+    /// signatures that agreed. In order:
+    /// 1. the Hello-wrapped DEK is written beside the old key, atomically
+    ///    (temporary file and rename), with the mode unchanged;
+    /// 2. the written file is read back and must open with `key`; otherwise
+    ///    the original file is put back;
+    /// 3. only then is the file rewritten in Hello mode without the DPAPI
+    ///    key, the password key or the recovery key, and read back again.
+    ///
+    /// A failure at any step leaves a vault that opens the old way.
+    pub fn convert_to_hello(&mut self, challenge: &[u8], key: &[u8; KEY_LEN], entropy: &dyn Entropy, now: i64) -> Result<()> {
+        let dek = self.dek.as_ref().ok_or(VaultError::Locked)?.clone();
+        let original = self.file.clone().ok_or(VaultError::NotConfigured)?;
+        if original.mode == VaultMode::Hello {
+            return Err(VaultError::WrongMode);
+        }
+        if challenge.len() != HELLO_CHALLENGE_LEN {
+            return Err(VaultError::Crypto("challenge length".into()));
+        }
+        // 1. Hello key beside the old one; still opens the old way.
+        let mut staged = original.clone();
+        staged.dek_hello = Some(hello_wrap(&dek, challenge, key, entropy)?);
+        self.file = Some(staged.clone());
+        if let Err(e) = self.save() {
+            self.file = Some(original);
+            let _ = self.save();
+            return Err(e);
+        }
+        // 2. It must open from what is on disk.
+        if let Err(e) = self.check_on_disk(&staged.mode, &dek, key) {
+            self.file = Some(original);
+            let _ = self.save();
+            return Err(e);
+        }
+        // 3. Drop the old ways in.
+        let mut done = staged.clone();
+        done.mode = VaultMode::Hello;
+        done.version = version_for(VaultMode::Hello);
+        done.dek_dpapi = None;
+        done.dek_password = None;
+        done.dek_recovery = None;
+        self.file = Some(done);
+        let finished = self.save().and_then(|_| self.check_on_disk(&VaultMode::Hello, &dek, key));
+        if let Err(e) = finished {
+            // Back to the staged file, which still opens the old way.
+            self.file = Some(staged);
+            let _ = self.save();
+            return Err(e);
+        }
+        self.last_activity = Some(now);
+        Ok(())
+    }
+
+    /// Signs a fresh challenge twice (two Windows Hello prompts, creating the
+    /// key if needed) and converts; see [`Vault::convert_to_hello`]. Nothing
+    /// is written unless both signatures agree.
+    pub fn convert_to_hello_with(&mut self, signer: &dyn HelloSigner, entropy: &dyn Entropy, now: i64) -> Result<()> {
+        if !self.is_unlocked() {
+            return Err(VaultError::Locked);
+        }
+        match self.mode() {
+            None => return Err(VaultError::NotConfigured),
+            Some(VaultMode::Hello) => return Err(VaultError::WrongMode),
+            Some(_) => {}
+        }
+        let challenge = new_hello_challenge(entropy);
+        let key = hello_key_checked(signer, &challenge, true)?;
+        self.convert_to_hello(&challenge, &key, entropy, now)
+    }
+
+    /// Reads the vault file back and checks that its Hello-wrapped key opens
+    /// with `key` to `dek`, in the expected mode, and that a stored secret
+    /// decrypts.
+    fn check_on_disk(&self, mode: &VaultMode, dek: &[u8; DEK_LEN], key: &[u8; KEY_LEN]) -> Result<()> {
+        let back = Vault::open(&self.path)?;
+        let file = back.file.as_ref().ok_or(VaultError::Io("the vault file was not written".into()))?;
+        if file.mode != *mode {
+            return Err(VaultError::Corrupt("unexpected mode after writing".into()));
+        }
+        let wrapped = file.dek_hello.as_ref().ok_or(VaultError::Corrupt("Windows Hello key not written".into()))?;
+        let opened = hello_unwrap(wrapped, key)?;
+        if opened.as_slice() != dek.as_slice() {
+            return Err(VaultError::Corrupt("Windows Hello key opens to a different key".into()));
+        }
+        if let Some(hex) = file.secrets.values().next().or_else(|| file.passwords.values().next()) {
+            open(dek, &from_hex(hex)?)?;
+        }
+        Ok(())
     }
 
     // ---- unlock ----------------------------------------------------------
@@ -325,6 +590,9 @@ impl Vault {
 
     pub fn unlock_recovery(&mut self, code: &str, now: i64) -> Result<()> {
         let file = self.file.as_ref().ok_or(VaultError::NotConfigured)?;
+        if file.mode == VaultMode::Hello {
+            return Err(VaultError::WrongMode);
+        }
         let wrapped = file.dek_recovery.as_ref().ok_or(VaultError::WrongRecoveryCode)?;
         let canonical = RecoveryCode::canonicalize(code);
         let dek = unwrap(wrapped, canonical.as_bytes(), &file.kdf).map_err(|_| VaultError::WrongRecoveryCode)?;
@@ -525,6 +793,94 @@ pub(crate) fn password_open(password: &str, blob: &[u8]) -> Result<Zeroizing<Vec
     let (salt, sealed) = blob.split_at(SALT_LEN);
     let key = derive_key(password.as_bytes(), salt, &Kdf::default())?;
     open(&key, sealed)
+}
+
+// ---- Windows Hello key derivation -------------------------------------------
+
+/// A fresh random challenge for a new Hello vault.
+pub fn new_hello_challenge(entropy: &dyn Entropy) -> Vec<u8> {
+    let mut c = vec![0u8; HELLO_CHALLENGE_LEN];
+    entropy.fill(&mut c);
+    c
+}
+
+/// The wrap key from a signature: HKDF-SHA256 with the challenge as salt.
+fn hello_derive(signature: &[u8], challenge: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    // An RSA-2048 signature is 256 bytes; anything short is not one.
+    if signature.len() < 64 {
+        return Err(VaultError::HelloFailed("the signature is too short".into()));
+    }
+    Ok(hkdf_sha256(challenge, signature, HELLO_INFO))
+}
+
+/// Signs `challenge` once (one Windows Hello prompt) and derives the wrap
+/// key. The signature is dropped as soon as the key is derived.
+pub fn hello_key(signer: &dyn HelloSigner, challenge: &[u8], create: bool) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    let signature = Zeroizing::new(signer.sign(challenge, create)?);
+    hello_derive(&signature, challenge)
+}
+
+/// Signs `challenge` twice (two Windows Hello prompts) and returns the wrap
+/// key only when both signatures give the same one. A key that does not
+/// sign the same way twice would lock the vault for good, so it is refused
+/// with [`VaultError::HelloUnstable`].
+pub fn hello_key_checked(signer: &dyn HelloSigner, challenge: &[u8], create: bool) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    let first = hello_key(signer, challenge, create)?;
+    let second = hello_key(signer, challenge, false)?;
+    if first.as_slice() != second.as_slice() {
+        return Err(VaultError::HelloUnstable);
+    }
+    Ok(first)
+}
+
+fn hello_wrap(dek: &[u8; DEK_LEN], challenge: &[u8], key: &[u8; KEY_LEN], entropy: &dyn Entropy) -> Result<HelloWrapped> {
+    let blob = seal(key, dek, entropy)?;
+    Ok(HelloWrapped { challenge: to_hex(challenge), blob: to_hex(&blob) })
+}
+
+fn hello_unwrap(wrapped: &HelloWrapped, key: &[u8; KEY_LEN]) -> Result<Zeroizing<[u8; DEK_LEN]>> {
+    let blob = from_hex(&wrapped.blob)?;
+    let plain = open(key, &blob).map_err(|_| VaultError::HelloWrongKey)?;
+    if plain.len() != DEK_LEN {
+        return Err(VaultError::Corrupt("key length".into()));
+    }
+    let mut dek = Zeroizing::new([0u8; DEK_LEN]);
+    dek.copy_from_slice(&plain);
+    Ok(dek)
+}
+
+fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    const BLOCK: usize = 64;
+    let mut k = Zeroizing::new([0u8; BLOCK]);
+    if key.len() > BLOCK {
+        let h: [u8; 32] = Sha256::digest(key).into();
+        k[..32].copy_from_slice(&h);
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = Zeroizing::new([0x36u8; BLOCK]);
+    let mut opad = Zeroizing::new([0x5cu8; BLOCK]);
+    for i in 0..BLOCK {
+        ipad[i] ^= k[i];
+        opad[i] ^= k[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad.as_slice());
+    for p in parts {
+        inner.update(p);
+    }
+    let inner: Zeroizing<[u8; 32]> = Zeroizing::new(inner.finalize().into());
+    let mut outer = Sha256::new();
+    outer.update(opad.as_slice());
+    outer.update(inner.as_slice());
+    Zeroizing::new(outer.finalize().into())
+}
+
+/// HKDF-SHA256 (RFC 5869) for one 32-byte output block.
+fn hkdf_sha256(salt: &[u8], ikm: &[u8], info: &[u8]) -> Zeroizing<[u8; 32]> {
+    let prk = hmac_sha256(salt, &[ikm]);
+    hmac_sha256(prk.as_slice(), &[info, &[1u8]])
 }
 
 // ---- crypto helpers --------------------------------------------------------
@@ -908,5 +1264,277 @@ mod tests {
         v.destroy().unwrap();
         assert!(!path.exists());
         assert!(!v.is_configured());
+    }
+
+    // ---- Windows Hello ----------------------------------------------------
+
+    /// A deterministic stand-in for the TPM key: "signs" with SHA-256 over a
+    /// per-PC secret and the challenge, padded to RSA-2048 size. Counts the
+    /// prompts it would have shown.
+    struct FakeHello {
+        pc_secret: u8,
+        prompts: Cell<u32>,
+        key_exists: Cell<bool>,
+        cancel_at: Option<u32>,
+        /// Changes the output on every call, like a non-deterministic scheme.
+        unstable: bool,
+    }
+    impl FakeHello {
+        fn new(pc_secret: u8) -> Self {
+            FakeHello { pc_secret, prompts: Cell::new(0), key_exists: Cell::new(false), cancel_at: None, unstable: false }
+        }
+        fn with_key(pc_secret: u8) -> Self {
+            let f = Self::new(pc_secret);
+            f.key_exists.set(true);
+            f
+        }
+    }
+    impl HelloSigner for FakeHello {
+        fn sign(&self, challenge: &[u8], create: bool) -> std::result::Result<Vec<u8>, HelloError> {
+            let n = self.prompts.get() + 1;
+            self.prompts.set(n);
+            if self.cancel_at == Some(n) {
+                return Err(HelloError::Cancelled);
+            }
+            if !self.key_exists.get() {
+                if !create {
+                    return Err(HelloError::KeyMissing);
+                }
+                self.key_exists.set(true);
+            }
+            use sha2::{Digest, Sha256};
+            let mut out = Vec::new();
+            for block in 0u8..8 {
+                let mut h = Sha256::new();
+                h.update([self.pc_secret, block, if self.unstable { n as u8 } else { 0 }]);
+                h.update(challenge);
+                out.extend_from_slice(&h.finalize());
+            }
+            Ok(out)
+        }
+    }
+
+    fn dpapi_vault_with_secrets(path: &PathBuf, e: &SeqEntropy) -> Vault {
+        let mut v = Vault::open(path).unwrap();
+        v.setup_dpapi(e, &XorProtector, 0).unwrap();
+        v.set_secret(1, COOKIE, e, 0).unwrap();
+        v.set_secret(2, "second-cookie", e, 0).unwrap();
+        v.set_password(1, "hunter2-PLAINTEXT", e, 0).unwrap();
+        v
+    }
+
+    #[test]
+    fn hkdf_matches_rfc5869_test_case_1() {
+        let ikm = [0x0bu8; 22];
+        let salt: Vec<u8> = (0u8..=0x0c).collect();
+        let info: Vec<u8> = (0xf0u8..=0xf9).collect();
+        let okm = hkdf_sha256(&salt, &ikm, &info);
+        assert_eq!(to_hex(okm.as_slice()), "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf");
+    }
+
+    #[test]
+    fn dpapi_vault_converts_with_two_prompts_and_keeps_every_secret() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-convert");
+        let mut v = dpapi_vault_with_secrets(&path, &e);
+        let hello = FakeHello::new(7);
+        v.convert_to_hello_with(&hello, &e, 5).unwrap();
+        assert_eq!(hello.prompts.get(), 2, "signed twice, once each");
+        assert_eq!(v.mode(), Some(VaultMode::Hello));
+        assert!(v.is_unlocked(), "stays unlocked for the session");
+        assert_eq!(v.secret(1).unwrap().unwrap().as_str(), COOKIE);
+
+        // On disk: Hello mode, version 2, no DPAPI key, nothing readable.
+        let disk = std::fs::read_to_string(&path).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&disk).unwrap();
+        assert_eq!(json["mode"], "hello");
+        assert_eq!(json["version"], 2);
+        assert!(json.get("dek_dpapi").is_none() && json.get("dek_password").is_none() && json.get("dek_recovery").is_none());
+        assert!(json["dek_hello"]["challenge"].as_str().unwrap().len() == HELLO_CHALLENGE_LEN * 2);
+        assert!(!disk.contains("SECRETCOOKIEVALUE") && !disk.contains("hunter2"));
+        assert!(!path.with_extension("tmp").exists());
+
+        // Next session: one prompt unlocks everything.
+        let mut v2 = Vault::open(&path).unwrap();
+        assert!(!v2.is_unlocked());
+        let again = FakeHello::with_key(7);
+        v2.unlock_hello(&again, 9).unwrap();
+        assert_eq!(again.prompts.get(), 1);
+        assert_eq!(v2.secret(1).unwrap().unwrap().as_str(), COOKIE);
+        assert_eq!(v2.secret(2).unwrap().unwrap().as_str(), "second-cookie");
+        assert_eq!(v2.password(1).unwrap().unwrap().as_str(), "hunter2-PLAINTEXT");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn differing_signatures_refuse_the_conversion_and_change_nothing() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-unstable");
+        let mut v = dpapi_vault_with_secrets(&path, &e);
+        let before = std::fs::read(&path).unwrap();
+        let mut hello = FakeHello::new(7);
+        hello.unstable = true;
+        assert_eq!(v.convert_to_hello_with(&hello, &e, 5), Err(VaultError::HelloUnstable));
+        assert_eq!(hello.prompts.get(), 2);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "the DPAPI vault is untouched");
+        assert_eq!(v.mode(), Some(VaultMode::Dpapi));
+        assert!(v.is_unlocked());
+        let mut v2 = Vault::open(&path).unwrap();
+        v2.unlock_dpapi(&XorProtector, 0).unwrap();
+        assert_eq!(v2.secret(1).unwrap().unwrap().as_str(), COOKIE);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn cancelling_either_prompt_keeps_the_dpapi_vault_intact() {
+        for cancel_at in [1, 2] {
+            let e = SeqEntropy::new();
+            let path = temp(&format!("hello-cancel{cancel_at}"));
+            let mut v = dpapi_vault_with_secrets(&path, &e);
+            let before = std::fs::read(&path).unwrap();
+            let mut hello = FakeHello::new(7);
+            hello.cancel_at = Some(cancel_at);
+            assert_eq!(v.convert_to_hello_with(&hello, &e, 5), Err(VaultError::Cancelled));
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            assert_eq!(v.mode(), Some(VaultMode::Dpapi));
+            let mut v2 = Vault::open(&path).unwrap();
+            v2.unlock_dpapi(&XorProtector, 0).unwrap();
+            assert_eq!(v2.secret(2).unwrap().unwrap().as_str(), "second-cookie");
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+
+    #[test]
+    fn a_locked_or_already_hello_vault_is_not_converted() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-locked");
+        let mut v = dpapi_vault_with_secrets(&path, &e);
+        v.lock();
+        let hello = FakeHello::new(7);
+        assert_eq!(v.convert_to_hello_with(&hello, &e, 0), Err(VaultError::Locked));
+        assert_eq!(hello.prompts.get(), 0, "no prompt for a vault that cannot convert");
+        v.unlock_dpapi(&XorProtector, 0).unwrap();
+        v.convert_to_hello_with(&hello, &e, 0).unwrap();
+        assert_eq!(v.convert_to_hello_with(&hello, &e, 0), Err(VaultError::WrongMode));
+        assert_eq!(hello.prompts.get(), 2);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_copied_hello_vault_does_not_open_elsewhere_or_with_any_password() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-copy");
+        let mut v = Vault::open(&path).unwrap();
+        v.setup_master_password("pw-123456", &e, 0).unwrap();
+        v.set_secret(1, COOKIE, &e, 0).unwrap();
+        // A master-password vault converts the same way.
+        v.convert_to_hello_with(&FakeHello::new(7), &e, 0).unwrap();
+
+        let mut copy = Vault::open(&path).unwrap();
+        // Another PC: its own Hello key signs differently.
+        assert_eq!(copy.unlock_hello(&FakeHello::with_key(8), 0), Err(VaultError::HelloWrongKey));
+        // No Hello key at all (Windows reinstalled): reported, not created.
+        let fresh = FakeHello::new(7);
+        assert_eq!(copy.unlock_hello(&fresh, 0), Err(VaultError::HelloKeyMissing));
+        assert!(!fresh.key_exists.get());
+        // The old ways in are gone.
+        assert_eq!(copy.unlock_password("pw-123456", 0), Err(VaultError::WrongMode));
+        assert_eq!(copy.unlock_dpapi(&XorProtector, 0), Err(VaultError::WrongMode));
+        assert_eq!(copy.unlock_recovery("anything", 0), Err(VaultError::WrongMode));
+        assert!(!copy.verify_password("pw-123456"));
+        assert!(!copy.is_unlocked());
+        // Cancelling the prompt leaves it locked; trying again works.
+        let mut cancelling = FakeHello::with_key(7);
+        cancelling.cancel_at = Some(1);
+        assert_eq!(copy.unlock_hello(&cancelling, 0), Err(VaultError::Cancelled));
+        assert!(!copy.is_unlocked());
+        copy.unlock_hello(&cancelling, 0).unwrap();
+        assert_eq!(copy.secret(1).unwrap().unwrap().as_str(), COOKIE);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_fresh_key_confirms_without_changing_the_lock_state() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-confirm");
+        let challenge = new_hello_challenge(&e);
+        let hello = FakeHello::new(3);
+        let key = hello_key_checked(&hello, &challenge, true).unwrap();
+        let mut v = Vault::open(&path).unwrap();
+        v.setup_hello(&challenge, &key, &e, 0).unwrap();
+        v.set_secret(4, COOKIE, &e, 0).unwrap();
+        v.lock();
+        let fresh = hello_key(&hello, &v.hello_challenge().unwrap(), false).unwrap();
+        assert!(v.hello_key_opens(&fresh));
+        assert!(!v.is_unlocked());
+        let other = hello_key(&FakeHello::with_key(4), &v.hello_challenge().unwrap(), false).unwrap();
+        assert!(!v.hello_key_opens(&other));
+        v.unlock_with_hello_key(&fresh, 0).unwrap();
+        assert_eq!(v.secret(4).unwrap().unwrap().as_str(), COOKIE);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn older_vault_files_still_open_and_classic_vaults_stay_version_1() {
+        let e = SeqEntropy::new();
+        // A version 1 file as 0.7.2 wrote it (no dek_hello field).
+        let path = temp("hello-v1");
+        let mut v = Vault::open(&path).unwrap();
+        v.setup_dpapi(&e, &XorProtector, 0).unwrap();
+        v.set_secret(1, COOKIE, &e, 0).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["version"], 1, "a DPAPI vault is still written as version 1");
+        assert!(json.get("dek_hello").is_none());
+        let mut legacy = json.clone();
+        legacy.as_object_mut().unwrap().remove("require_hello_reveal");
+        std::fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+        let mut v1 = Vault::open(&path).unwrap();
+        v1.unlock_dpapi(&XorProtector, 0).unwrap();
+        assert_eq!(v1.secret(1).unwrap().unwrap().as_str(), COOKIE);
+
+        // A file from a build newer than this one is refused, not misread.
+        let mut newer = json.clone();
+        newer["version"] = serde_json::json!(VAULT_VERSION + 1);
+        std::fs::write(&path, serde_json::to_vec(&newer).unwrap()).unwrap();
+        assert!(matches!(Vault::open(&path), Err(VaultError::NewerVersion(3))));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_conversion_cut_off_halfway_still_opens_the_old_way_and_can_run_again() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-staged");
+        let mut v = dpapi_vault_with_secrets(&path, &e);
+        // What step 1 leaves on disk if RAM stops before step 3.
+        let challenge = new_hello_challenge(&e);
+        let key = hello_key_checked(&FakeHello::new(7), &challenge, true).unwrap();
+        let dek = v.dek.clone().unwrap();
+        v.file.as_mut().unwrap().dek_hello = Some(hello_wrap(&dek, &challenge, &key, &e).unwrap());
+        v.save().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!((json["mode"].as_str(), json["version"].as_u64()), (Some("dpapi"), Some(1)));
+
+        let mut v2 = Vault::open(&path).unwrap();
+        assert_eq!(v2.mode(), Some(VaultMode::Dpapi));
+        assert_eq!(v2.hello_challenge(), None, "a half-converted vault is not treated as a Hello vault");
+        v2.unlock_dpapi(&XorProtector, 0).unwrap();
+        v2.convert_to_hello_with(&FakeHello::with_key(7), &e, 0).unwrap();
+        let mut v3 = Vault::open(&path).unwrap();
+        v3.unlock_hello(&FakeHello::with_key(7), 0).unwrap();
+        assert_eq!(v3.secret(1).unwrap().unwrap().as_str(), COOKIE);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn hello_unlock_on_other_modes_is_wrong_mode_without_a_prompt() {
+        let e = SeqEntropy::new();
+        let path = temp("hello-wrongmode");
+        let mut v = dpapi_vault_with_secrets(&path, &e);
+        v.lock();
+        let hello = FakeHello::with_key(7);
+        assert_eq!(v.unlock_hello(&hello, 0), Err(VaultError::WrongMode));
+        assert_eq!(hello.prompts.get(), 0);
+        assert_eq!(v.hello_challenge(), None);
+        let _ = std::fs::remove_file(&path);
     }
 }

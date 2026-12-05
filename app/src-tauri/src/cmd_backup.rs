@@ -3,7 +3,8 @@
 //! (`ram_core::backup`).
 //!
 //! Making a backup hands out every secret at once, so it passes the same
-//! gate as copying a single cookie (Windows Hello, or the master password).
+//! gate as copying a single cookie: a fresh Windows Hello check every time
+//! (the master password on a PC without Windows Hello).
 //! Restoring replaces what RAM holds; the data file it replaces is kept
 //! next to it as `store.before-restore.json`.
 
@@ -11,11 +12,10 @@ use crate::state::{now, Shared};
 use crate::svc;
 use ram_core::backup::{self, Backup, BackupError};
 use ram_core::model::AccountId;
-use ram_core::vault::VaultMode;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 fn lock<'a>(state: &'a State<'_, Shared>) -> Result<std::sync::MutexGuard<'a, crate::state::AppState>, String> {
     state.lock().map_err(|_| "application state is unavailable".to_string())
@@ -42,36 +42,18 @@ pub fn backup_create(app: AppHandle, state: State<'_, Shared>, path: String, pas
     if password.chars().count() < backup::MIN_PASSWORD_LEN {
         return Err(BackupError::WeakPassword.to_string());
     }
-    // Gate first, holding no lock while the Hello prompt is up.
-    let (configured, require_hello, master) = {
+    let configured = {
         let s = lock(&state)?;
         if s.vault.is_configured() && !s.vault.is_unlocked() {
             return Err("Unlock the vault first.".into());
         }
-        (s.vault.is_configured(), s.vault.require_hello_reveal(), s.vault.mode() == Some(VaultMode::MasterPassword))
+        s.vault.is_configured()
     };
-    let mut gated = !configured;
-    if !gated && require_hello && ram_win::hello::is_available() {
-        let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
-        match svc::hello_confirm(hwnd, "Confirm to back up every stored cookie and password") {
-            Ok(true) => gated = true,
-            Ok(false) => return Err("Cancelled.".into()),
-            Err(e) => {
-                if let Ok(s) = lock(&state) {
-                    s.log.warn(&format!("Windows Hello prompt failed, falling back: {e}"));
-                }
-            }
-        }
-    }
+    // A fresh Windows Hello check every time, holding no lock while the
+    // prompt is up.
+    crate::hello_flow::confirm_leaving(&app, &state, "Confirm to back up every stored cookie and password", master_password.as_deref())?;
     let bundle = {
         let mut s = lock(&state)?;
-        if !gated && master {
-            match &master_password {
-                Some(p) if s.vault.verify_password(p) => {}
-                Some(_) => return Err("Incorrect master password.".into()),
-                None => return Err("PASSWORD_REQUIRED".into()),
-            }
-        }
         let mut cookies = BTreeMap::new();
         let mut passwords = BTreeMap::new();
         if configured {

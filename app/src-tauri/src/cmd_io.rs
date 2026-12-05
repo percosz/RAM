@@ -222,9 +222,23 @@ pub fn import_apply(app: AppHandle, state: State<'_, Shared>, folder: String, se
 }
 
 /// Writes `AccountData.json` into the folder, optionally with cookies
-/// (always DPAPI-encrypted in that case).
+/// (always DPAPI-encrypted in that case). With cookies it asks for a fresh
+/// Windows Hello check first (`master_password` on a PC without it).
 #[tauri::command(async)]
-pub fn export_accounts(state: State<'_, Shared>, folder: String, with_cookies: bool) -> Result<String, String> {
+pub fn export_accounts(app: AppHandle, state: State<'_, Shared>, folder: String, with_cookies: bool, master_password: Option<String>) -> Result<String, String> {
+    {
+        let s = lock(&state)?;
+        if s.store.accounts.is_empty() {
+            return Err("There are no accounts to export.".into());
+        }
+        if with_cookies && !s.vault.is_unlocked() {
+            return Err("Unlock the vault to export cookies.".into());
+        }
+    }
+    if with_cookies {
+        // No lock held while the prompt is up.
+        crate::hello_flow::confirm_leaving(&app, &state, "Confirm to export your Roblox cookies", master_password.as_deref())?;
+    }
     let mut s = lock(&state)?;
     let ids: Vec<AccountId> = s.store.accounts.iter().map(|a| a.id).collect();
     if ids.is_empty() {
