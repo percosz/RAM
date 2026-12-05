@@ -142,12 +142,14 @@ auto-updater verifies every update against RAM's own release signature.
 - **Backup and restore.** One file with your accounts, settings, cookies and
   saved passwords, encrypted with a password you choose and restorable on
   any PC.
-- **Themes and rows.** Twenty-nine themes. Palettes: System, Light, Dark,
-  Midnight (pure black), Catppuccin (Mocha, Macchiato, Frappé, Latte), Nord,
-  Dracula, Gruvbox, Rosé Pine, Tokyo Night, One Dark, Solarized (dark and
-  light), Monokai, Everforest, Sakura and a muted Lineage palette. Looks that
-  restyle the whole app: Windows XP, Windows Vista (Aero glass), Classic
-  (95), Frutiger Aero, Aurora, Ocean, Sunset, Synthwave and Terminal. An
+- **Themes, fonts and rows.** Thirty-five themes, any font installed on your
+  PC and a text size setting. Palettes: System, Light, Dark,
+  Midnight (pure black), High contrast, Catppuccin (Mocha, Macchiato, Frappé,
+  Latte), Nord, Dracula, Gruvbox, Rosé Pine, Tokyo Night, One Dark, Solarized
+  (dark and light), Monokai, Everforest, Sakura, Paper, Forest, Indigo and a
+  muted Lineage palette. Looks that restyle the whole app: Windows XP,
+  Windows Vista (Aero glass), Classic (95), Frutiger Aero, Aurora, Ocean,
+  Sunset, Synthwave, Neon, Pastel and Terminal. An
   optional **window backdrop** lets the desktop show through: Clear (no
   blur, works everywhere), or Windows' Mica and Acrylic materials, with a
   slider for how see-through it is. Plus an accent colour, corner radius, and four row
@@ -190,11 +192,12 @@ auto-updater verifies every update against RAM's own release signature.
 
 1. Install RAM (or unzip the portable build) and run it. The tutorial shows
    you around the first time; skip it if you like.
-2. **Settings → Security → Set up vault** (Windows account or master password).
+2. **Settings → Security → Set up vault**: locked to this PC with Windows
+   Hello (or, without Hello, your Windows account or a master password).
 3. **Add** an account: **Sign in with Roblox** (your browser opens, RAM saves
    the session), paste a cookie, or paste a list of cookies or
-   `username:password` lines. Or **Import** from Roblox Account Manager with
-   the cookie switch on.
+   `username:password` lines. Or **⋯ → Import** from Roblox Account Manager
+   (see the [FAQ](#faq)).
 4. Mark your own account as **Main** (details pane or right-click), then pick
    a preset in **Settings → Performance** if you want light alts.
 5. Tick accounts, keep the Place ID (Rogue Lineage) or type another, press
@@ -249,6 +252,25 @@ auto-updater verifies every update against RAM's own release signature.
   it in Settings, or it goes away when the PC restarts.
 
 ## FAQ
+
+**How do I bring over my accounts from Roblox Account Manager?**
+
+1. Close Roblox Account Manager, so its file is not being written while
+   RAM reads it.
+2. In RAM, click **⋯** (next to **Add**) → **Import from Roblox Account
+   Manager**. RAM finds `AccountData.json` on its own, including its backups
+   (`.backup`, `.bak`, `.old`), in your Desktop, Downloads, Documents and user
+   folder. If it is somewhere else, use **Choose folder…** or **Choose
+   file…**: it is in the folder you run Roblox Account Manager from.
+3. If you set a password in Roblox Account Manager, type it when asked. It is
+   used once to read the file and is not kept.
+4. Check the preview, leave **Also move the cookies into the vault** on, and
+   press **Import**. Your aliases, descriptions, groups and saved places come
+   along, the cookies (and any saved passwords) go into RAM's vault, and
+   every account is checked right away.
+
+The old file is only read, never changed, so Roblox Account Manager keeps
+working as before. Importing again later only adds or updates what changed.
 
 **Why is RAM flagged as a virus, or why does Windows SmartScreen warn about it?**
 RAM is not signed with a paid code-signing certificate and is downloaded by
