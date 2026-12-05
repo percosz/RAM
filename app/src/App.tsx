@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Users, Settings as SettingsIcon, Lock, Unlock, ShieldOff, Stethoscope, ArrowDownToLine } from "lucide-react";
+import { Users, Settings as SettingsIcon, Stethoscope, ArrowDownToLine, ChevronUp, Minimize2, Maximize2, LayoutGrid, XCircle } from "lucide-react";
+import { ContextMenu, type MenuItem } from "./menu";
+import { ConfirmDialog } from "./dialogs";
 import { api } from "./api";
 import { AppProvider, useApp } from "./store";
 import { Toasts } from "./components";
@@ -36,7 +38,6 @@ function Shell() {
     setView("accounts");
     if (snap && !snap.settings.tour_seen) void saveSettings({ tour_seen: true });
   };
-  const vault = snap?.vault;
   // A new version found at launch is announced once: Update now or Later.
   // One found hours into a session only lights the sidebar pill, so a
   // dialog never lands on top of whatever the user is doing.
@@ -86,19 +87,16 @@ function Shell() {
     } catch (e) { toast(String(e), "bad"); }
   };
 
-  const vaultPill = vault && (
-    <div
-      data-tour="vault"
-      className={`vault-pill ${!vault.configured ? "" : vault.unlocked ? "unlocked" : "locked"}`}
-      onClick={() => (vault.configured && !vault.unlocked ? setUnlock(true) : setView("settings"))}
-      title={vault.configured ? (vault.unlocked ? "Vault unlocked" : "Vault locked — click to unlock") : "No cookie vault yet"}
-    >
-      {!vault.configured ? <ShieldOff /> : vault.unlocked ? <Unlock /> : <Lock />}
-      <span className="grow ellipsis">
-        {!vault.configured ? "No vault" : vault.unlocked ? `Vault · ${vault.cookies} cookie${vault.cookies === 1 ? "" : "s"}` : "Vault locked"}
-      </span>
-    </div>
-  );
+  // The status bar's Clients menu: everything that acts on all clients.
+  const [clientsMenu, setClientsMenu] = useState<null | { x: number; y: number }>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const clientItems: MenuItem[] = [
+    { label: "Minimize all", icon: <Minimize2 />, hint: "never takes focus", onClick: () => void allClients(true) },
+    { label: "Restore all", icon: <Maximize2 />, onClick: () => void allClients(false) },
+    { label: "Tile alt windows", icon: <LayoutGrid />, hint: "grid on this screen", onClick: async () => { try { const n = await api.clientsTile(); toast(n ? `Tiled ${n} window${n === 1 ? "" : "s"}.` : "No alt clients are open."); } catch (e) { toast(String(e), "bad"); } } },
+    { sep: true },
+    { label: "Close all alts…", icon: <XCircle />, danger: true, onClick: () => setConfirmClose(true) },
+  ];
   const tabs: Array<[View, string, React.ReactNode]> = [["accounts", "Accounts", <Users />], ["diagnostics", "Diagnostics", <Stethoscope />], ["settings", "Settings", <SettingsIcon />]];
 
   return (
@@ -125,7 +123,6 @@ function Shell() {
             <span className="grow ellipsis">{update.state === "installing" ? `Installing ${update.version}…` : update.state === "downloading" ? `Downloading ${update.version}…` : `RAM ${update.version} available`}</span>
           </div>
         )}
-        {vaultPill}
       </aside>
       <Splitter kind="sidebar" />
       <main className="content">
@@ -139,18 +136,14 @@ function Shell() {
         <span><b className="good">{valid}</b> valid</span>
         <span><b className="good">{running}</b> in game</span>
         <span className="sb-actions" data-tour="clients-bar">
-          <button className="sb-btn" onClick={() => void allClients(true)} title="Minimize every open Roblox client, Main included. Never takes focus from the window you are in.">Minimize all</button>
-          <button className="sb-btn" onClick={() => void allClients(false)} title="Bring every minimized Roblox client back.">Restore all</button>
+          <button className="sb-btn" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setClientsMenu({ x: r.left, y: r.top - 6 }); }} title="Minimize, restore, tile or close the Roblox clients">Clients <ChevronUp /></button>
         </span>
         {snap?.settings.streamer_mode && <span className="accent" title="Streamer mode is on: this window is left out of recordings, streams and screenshots. Turn it off in Settings.">Hidden from capture</span>}
         {snap?.startup_note && <span className="warn ellipsis" title={snap.startup_note}>{snap.startup_note}</span>}
-        <span className="legend">
-          <span className="good"><i className="dot" /> valid</span>
-          <span className="bad"><i className="dot" /> invalid{invalid ? ` (${invalid})` : ""}</span>
-          <span className="warn"><i className="dot" /> needs check</span>
-          <span className="accent"><i className="dot" /> running</span>
-        </span>
+        {invalid > 0 && <span className="bad">{invalid} need signing in again</span>}
       </footer>
+      {clientsMenu && <ContextMenu x={clientsMenu.x} y={clientsMenu.y} items={clientItems} onClose={() => setClientsMenu(null)} />}
+      {confirmClose && <ConfirmDialog title="Close all alts" text="Every Roblox client RAM launched is asked to close, except Main's. They are not rejoined." danger yes="Close them" onYes={async () => { try { const n = await api.clientsCloseAlts(); toast(n ? `Asked ${n} client${n === 1 ? "" : "s"} to close.` : "No alt clients are open."); } catch (e) { toast(String(e), "bad"); } }} onClose={() => setConfirmClose(false)} />}
       <Toasts items={toasts} dismiss={dismissToast} />
       {unlock && <VaultUnlockDialog onClose={() => { setUnlock(false); void refresh(); }} />}
       {showUpdate && update && tour === null && <UpdateDialog onClose={() => setShowUpdate(false)} />}

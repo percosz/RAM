@@ -12,9 +12,9 @@ function errText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
 }
 
-export function ConfirmDialog({ title, text, danger, onYes, onClose }: { title: string; text: string; danger?: boolean; onYes: () => void; onClose: () => void }) {
+export function ConfirmDialog({ title, text, danger, yes, onYes, onClose }: { title: string; text: string; danger?: boolean; yes?: string; onYes: () => void; onClose: () => void }) {
   return (
-    <Modal title={title} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind={danger ? "danger" : "primary"} onClick={() => { onYes(); onClose(); }}>{danger ? "Remove" : "OK"}</Btn></>}>
+    <Modal title={title} onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind={danger ? "danger" : "primary"} onClick={() => { onYes(); onClose(); }}>{yes ?? (danger ? "Remove" : "OK")}</Btn></>}>
       <p style={{ margin: 0 }}>{text}</p>
     </Modal>
   );

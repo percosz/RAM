@@ -99,6 +99,14 @@ pub fn trim_own_webviews() -> usize {
     trimmed
 }
 
+/// Free physical memory and free commit (what can still be allocated before
+/// Windows runs out and starts closing programs), in bytes.
+pub fn memory_headroom() -> Option<(u64, u64)> {
+    let mut status = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+    Some((status.ullAvailPhys, status.ullAvailPageFile))
+}
+
 /// Seconds since the last keyboard or mouse input anywhere on this PC
 /// (0 when Windows cannot say).
 pub fn input_idle_secs() -> u64 {

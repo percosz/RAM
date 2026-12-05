@@ -44,6 +44,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic,
     IsWindow, IsWindowVisible, IsZoomed, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     ShowWindowAsync, GWL_STYLE, GW_OWNER, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWMINNOACTIVE,
     SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
@@ -348,6 +349,28 @@ pub fn set_tiny(pid: u32, width: i32, height: i32) -> Result<Option<(i32, i32, i
     };
     resize_unclamped(hwnd, None, width, height)?;
     Ok(Some((before.left, before.top, before.right, before.bottom)))
+}
+
+/// The main screen's work area (left, top, right, bottom): the screen
+/// without the taskbar.
+pub fn work_area() -> Option<(i32, i32, i32, i32)> {
+    let mut r = RECT::default();
+    unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut r as *mut RECT as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.ok()?;
+    (r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
+}
+
+/// Moves and sizes a client window to (x, y, width, height) without
+/// activating it, smaller than Roblox normally allows if need be.
+/// `Ok(false)` when the process has no window.
+pub fn place(pid: u32, x: i32, y: i32, width: i32, height: i32) -> Result<bool, String> {
+    if width <= 0 || height <= 0 {
+        return Err("The window size must be at least 1 x 1.".into());
+    }
+    let Some((hwnd, _)) = window_to_size(pid)? else {
+        return Ok(false);
+    };
+    resize_unclamped(hwnd, Some((x, y)), width, height)?;
+    Ok(true)
 }
 
 /// Put a window back to a saved rect (left, top, right, bottom), without

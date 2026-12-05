@@ -4,6 +4,23 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## Unreleased
+
+### New
+- **Launch counter and Stop all.** While accounts are launching, the launch bar shows **2/6**, **3/6**… with the account being started, and a **Stop all** button that cancels every launch that has not started its client yet (and any pending rejoin). Clients already starting are left alone.
+- **Memory guard** (Settings → Launching, on by default): before starting each client RAM checks there is room for it (about 3.5 GB). If not, the batch pauses for up to a minute, then stops with a message, instead of filling the PC until Windows starts closing programs.
+- **Close client** for an account (right-click, or the details pane while it is playing), and **Close all alts** for every client RAM launched except Main's. Clients closed this way are recorded as closed and never rejoined.
+- **Tile alt windows**: arrange every alt client in a grid on the main screen, once from the status bar or each time an alt joins (Settings → Running clients).
+- **FAQ** in the README: why antivirus programs and SmartScreen warn, bans, where cookies are kept, memory per client, and more.
+
+### Changed
+- **A calmer main screen.** Check all, Import, Hide names and Sort are in one **⋯** menu next to Add. Rows show a status badge only when an account needs attention. The details pane saves alias and description as you type and keeps group, Favorite, Full quality and the FPS cap under **More for this account**. The status bar has one **Clients** menu (Minimize all, Restore all, Tile alt windows, Close all alts) instead of buttons and a colour legend, and the vault button in the sidebar is gone (the vault is in Settings → Security).
+- The tutorial and the README screenshots show the new layout.
+
+### Fixed
+- **Your own Roblox settings ended up at the alt values** (5 FPS, lowest graphics, no sound). Roblox saves its whole settings file when a client closes, so every alt that closed after a launch wrote its values over yours. RAM now remembers your own values and puts them back each time a client closes, and before every launch. If yours were already overwritten, set them once in your own client.
+- **Settings on a wide window.** Stretching the window added a third and fourth column that only the first row never filled, so the cards stayed narrow beside a large empty area, and the theme tiles spilled out of the Appearance card. Settings is now two columns that grow with the window up to a readable width and stay centred (one column when the window is narrow), the theme tiles wrap to as many per row as fit, labels get more room on wide cards, and the hint under **Send a test notification** sits below the button so it no longer squeezes into a thin column.
+
 ## 0.7.2 (2026-11-26)
 
 ### Changed

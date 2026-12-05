@@ -147,6 +147,12 @@ impl AppState {
                 Err(e) => self.log.warn(&format!("settings restore: {e}")),
             }
         }
+        // Alts that closed while RAM was not running.
+        if let Some(own) = self.store.own_settings.clone() {
+            if let Ok(true) = client_settings::settle(&own.path, &own) {
+                self.log.info("restored your own Roblox graphics and sound settings (an alt had saved its values over them)");
+            }
+        }
     }
 
     pub fn save(&mut self) {

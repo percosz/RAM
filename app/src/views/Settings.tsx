@@ -84,7 +84,7 @@ function is23s(l: LimitSettings): boolean {
 /** Roblox defaults also turns every running-client option off (the window
  *  size fields keep their numbers). The bandwidth limit is a Windows policy
  *  and is removed separately, because Windows asks for approval. */
-const LIMITS_OFF: Partial<LimitSettings> = { minimize_on_launch: false, tiny_on_launch: false, mute_on_launch: false, cpu_limit_percent: 0, efficiency_mode: false, trim_every_min: 0 };
+const LIMITS_OFF: Partial<LimitSettings> = { minimize_on_launch: false, tiny_on_launch: false, mute_on_launch: false, cpu_limit_percent: 0, efficiency_mode: false, trim_every_min: 0, tile_on_launch: false };
 function limitsOff(l: LimitSettings): boolean {
   return (Object.keys(LIMITS_OFF) as Array<keyof LimitSettings>).every((k) => l[k] === LIMITS_OFF[k]) && !l.bandwidth_kbps;
 }
@@ -221,6 +221,8 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
             <input className="input" type="number" min={0} max={120} value={settings.launch_spacing_secs} onChange={(e) => saveSettings({ launch_spacing_secs: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
           </div>
           <Toggle checked={settings.include_main_in_batch} onChange={(c) => saveSettings({ include_main_in_batch: c })} label="Include Main in Select All" />
+          <Toggle checked={settings.memory_guard} onChange={(c) => saveSettings({ memory_guard: c })} label="Wait for memory before each launch"
+            hint="Before starting each client, RAM checks there is room for it (about 3.5 GB). If not, the batch pauses for up to a minute and then stops, instead of filling the PC until Windows starts closing programs." />
           <div className="stack" data-tour="rejoin">
           <Toggle checked={settings.auto_rejoin} onChange={(c) => saveSettings({ auto_rejoin: c })} label="Rejoin when a client is disconnected or crashes"
             hint="Launches the alt again the way it last joined: the same server, the same place, or the user it followed. If that does not get it back in, it goes to the place instead. Not when you close a client yourself, not when another sign-in replaced it, and never Main." />
@@ -235,7 +237,7 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
           <Toggle checked={settings.notify_ended} onChange={(c) => saveSettings({ notify_ended: c })} label="Notify when a client drops"
             hint="A Windows notification when a client is disconnected, crashes, is replaced by another sign-in or has its sign-in refused. Not when you close one yourself. Several at once are counted in one notification, and names follow Hide names." />
           {settings.notify_ended && (
-            <div className="row" style={{ gap: 10, marginLeft: 46, alignItems: "flex-start" }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginLeft: 46 }}>
               <Btn sm onClick={async () => { try { await api.notifyTest(); } catch (e) { toast(String(e), "bad"); } }}>Send a test notification</Btn>
               <span className="hint">Nothing appeared? Windows holds notifications back while Do not disturb is on, which it turns on by itself during a full-screen game. They wait in the notification centre. To let RAM through: Windows Settings → System → Notifications → Set priority notifications → Add apps → RAM.</span>
             </div>
@@ -338,6 +340,9 @@ export function SettingsView({ onNeedUnlock, onShowUpdate, onShowTour }: { onNee
               <input className="input" type="number" min={160} max={1920} value={lim.tiny_width} onChange={(e) => saveLimits({ tiny_width: Number(e.target.value) || 320 })} /><span className="muted">×</span>
               <input className="input" type="number" min={120} max={1080} value={lim.tiny_height} onChange={(e) => saveLimits({ tiny_height: Number(e.target.value) || 240 })} /><span className="muted">px</span>
               <Switch checked={lim.tiny_on_launch} onChange={(c) => saveLimits({ tiny_on_launch: c })} />
+            </PerfRow>
+            <PerfRow label="Tile alt windows" hint="Each time an alt joins a game, every alt window is arranged in a grid on the main screen (Main and Full quality accounts are left where they are). Replaces Start clients tiny. Also in the status bar: Clients → Tile alt windows.">
+              <Switch checked={lim.tile_on_launch} onChange={(c) => saveLimits({ tile_on_launch: c })} />
             </PerfRow>
             <PerfRow label="Mute clients on launch" hint="Each alt client is muted in the Windows volume mixer once it has joined a game. Unmute one there.">
               <Switch checked={lim.mute_on_launch} onChange={(c) => saveLimits({ mute_on_launch: c })} />

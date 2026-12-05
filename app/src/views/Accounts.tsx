@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Plus, Download, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
+import { Plus, Download, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
 import { api, ago, signInLabel, type Account, type Game } from "../api";
 import { Avatar, Btn, Field, Modal, StatusBadge, Toggle, tone } from "../components";
 import { ContextMenu, type MenuItem } from "../menu";
@@ -82,7 +82,7 @@ function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good";
 interface DragState { ids: number[]; startX: number; startY: number; active: boolean; over: number | null; after: boolean; }
 
 export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
-  const { snap, accounts, selected, setSelected, toast, refresh, launchStatus, nameOf, saveSettings } = useApp();
+  const { snap, accounts, selected, setSelected, toast, refresh, launchStatus, queue, nameOf, saveSettings } = useApp();
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("");
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -95,6 +95,7 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
   useEffect(() => { keep("ram.job", jobId); }, [jobId]);
   useEffect(() => { keep("ram.follow", follow); }, [follow]);
   const [menu, setMenu] = useState<null | { x: number; y: number; ids: number[] }>(null);
+  const [moreMenu, setMoreMenu] = useState<null | { x: number; y: number }>(null);
   const [placesMenu, setPlacesMenu] = useState<null | { x: number; y: number }>(null);
   const [asking, setAsking] = useState(false);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -294,6 +295,11 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
     if (!selected.includes(a.id)) setSelected([a.id]);
     setMenu({ x: e.clientX, y: e.clientY, ids });
   };
+  const closeClients = async (ids: number[]) => {
+    try { const n = await api.clientsClose(ids); toast(n ? `Asked ${n} client${n === 1 ? "" : "s"} to close.` : "No client of these accounts is open."); }
+    catch (e) { toast(String(e), "bad"); }
+  };
+  const stopAll = async () => { try { await api.launchStop(); } catch (e) { toast(String(e), "bad"); } };
   const menuItems = (ids: number[]): MenuItem[] => {
     const list = accounts.filter((a) => ids.includes(a.id));
     const a = list.length === 1 ? list[0]! : null;
@@ -315,6 +321,7 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
       { label: n > 1 ? `Join Server (${n})` : "Join Server", icon: <Play />, onClick: () => join(ids) },
       { label: "Open Browser", icon: <Globe />, disabled: !a, onClick: () => a && openBrowser(a.id) },
       { label: n > 1 ? `Check sign-in (${n})` : "Check sign-in", icon: <RefreshCw />, onClick: () => check(ids) },
+      ...(list.some((x) => x.client === "Running") ? [{ label: n > 1 ? "Close their clients" : "Close client", icon: <XCircle />, onClick: () => void closeClients(ids) }] : []),
       { sep: true },
       { label: "Copy", icon: <Copy />, sub: copySub },
       { label: "Paste cookie", icon: <ClipboardPaste />, disabled: !a, hint: a ? undefined : "one account", onClick: () => a && pasteCookie(a.id) },
@@ -387,6 +394,13 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
         );
       })()}
       {placesMenu && <ContextMenu x={placesMenu.x} y={placesMenu.y} items={placeItems} onClose={() => setPlacesMenu(null)} />}
+      {moreMenu && <ContextMenu x={moreMenu.x} y={moreMenu.y} onClose={() => setMoreMenu(null)} items={[
+        { label: selected.length ? `Check sign-in (${selected.length} selected)` : "Check all sign-ins", icon: <RefreshCw />, onClick: () => check(selected.length ? selected : accounts.map((a) => a.id)) },
+        { label: "Import from Roblox Account Manager…", icon: <Download />, onClick: () => setDialog({ kind: "import" }) },
+        { sep: true },
+        { label: hide ? "Show names" : "Hide names", icon: hide ? <Eye /> : <EyeOff />, hint: "for screenshots", onClick: () => void saveSettings({ hide_usernames: !hide }) },
+        { label: "Sort all by username", icon: <ArrowDownAZ />, onClick: sortAlpha },
+      ]} />}
       {dialog?.kind === "add" && <AddAccountDialog onClose={() => setDialog(null)} onImport={() => setDialog({ kind: "import" })} />}
       {dialog?.kind === "import" && <ImportDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === "copyCookie" && <RevealCookieDialog id={dialog.id} what={dialog.what} name={nameOf(accounts.find((a) => a.id === dialog.id)?.username ?? "")} needPassword onClose={() => setDialog(null)} />}
@@ -413,9 +427,7 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
             {groups.map((g) => <option key={g} value={g}>{g} ({accounts.filter((a) => a.group === g).length})</option>)}
           </select>
         )}
-        <Btn icon onClick={() => saveSettings({ hide_usernames: !hide })} title={hide ? "Show names, avatars and Robux" : "Hide names, avatars and Robux"}>{hide ? <EyeOff /> : <Eye />}</Btn>
-        <Btn onClick={() => check(selected.length ? selected : accounts.map((a) => a.id))} title="Check sign-in (selected, or all)"><RefreshCw />Check</Btn>
-        <Btn data-tour="import" onClick={() => setDialog({ kind: "import" })}><Download />Import</Btn>
+        <Btn icon data-tour="more" title="More: check sign-ins, import, hide names" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMoreMenu({ x: r.right - 220, y: r.bottom + 4 }); }}><MoreHorizontal /></Btn>
         <Btn data-tour="add" kind="primary" onClick={() => setDialog({ kind: "add" })}><Plus />Add</Btn>
       </div>
 
@@ -460,10 +472,9 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
                       <div className="name ellipsis">{nameOf(a.username)}{a.is_main && <span className="main-tag">MAIN</span>}{a.favorite && <Star style={{ width: 12, height: 12, marginLeft: 6, color: "var(--warn)", verticalAlign: "-1px" }} />}{a.full_quality && !a.is_main && <Gauge style={{ width: 12, height: 12, marginLeft: 6, color: "var(--muted)", verticalAlign: "-1px" }} />}</div>
                       <div className={`sub ellipsis ${ls?.state === "Failed" ? "bad" : ""}`} title={sub}>{sub}</div>
                     </div>
-                    <div><StatusBadge a={a} /></div>
+                    <div>{a.checking || a.sign_in.state !== "Verified" ? <StatusBadge a={a} /> : null}</div>
                     <div className="right">{a.robux != null ? <span>R$ {hide ? "•••" : a.robux.toLocaleString()}</span> : a.has_cookie ? <span title="Cookie stored"><KeyRound style={{ width: 13, height: 13 }} /></span> : ""}</div>
                     <div className="right" title={seen(a).title}>{seen(a).cls ? <span className={seen(a).cls}>{seen(a).text}</span> : seen(a).text}</div>
-                    <div className="right">{a.premium ? <Crown style={{ width: 14, height: 14, color: "var(--warn)" }} /> : null}</div>
                   </div>
                 );
               })}
@@ -475,7 +486,7 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
       <Splitter kind="details" />
       <aside className="details" data-tour="details">
         {one ? (
-          <Details a={one} onOpenBrowser={() => openBrowser(one.id)} onCheck={() => check([one.id])} onRemove={() => setDialog({ kind: "remove", ids: [one.id] })} />
+          <Details a={one} onOpenBrowser={() => openBrowser(one.id)} onCheck={() => check([one.id])} onClose={() => void closeClients([one.id])} />
         ) : (
           <div className="empty"><div>{selected.length > 1 ? <><b>{selected.length} accounts selected</b><br /><span className="muted">Join Server launches them one by one{snap?.settings.launch_spacing_secs ? `, ${snap.settings.launch_spacing_secs}s apart` : ""}. Right-click for more.</span><br /><br /><Btn sm onClick={() => check(selected)}><RefreshCw />Check selected</Btn></> : <>Select an account to see its details.<br /><span className="muted">Tick boxes pick several; drag rows to reorder; right-click for actions.</span></>}</div></div>
         )}
@@ -492,7 +503,18 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
           <input className="input user" placeholder="Username" value={follow} onChange={(e) => setFollow(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doFollow()} />
           <Btn onClick={doFollow} disabled={!selected.length || asking} title="Join the game this user is in"><UserPlus />Follow</Btn>
         </div>
-        <div className="lhint">{placeHint}{selected.length > 0 && <span className="muted"> · {selected.length} selected</span>}</div>
+        {queue ? (
+          <div className="lqueue" data-tour="queue">
+            <span className="lq-count"><b>{queue.done >= queue.total ? queue.total : Math.max(1, queue.started)}</b>/{queue.total}</span>
+            <span className="lq-bar"><i style={{ width: `${Math.round((100 * (queue.done >= queue.total ? queue.total : queue.started)) / Math.max(1, queue.total))}%` }} /></span>
+            <span className={`ellipsis ${queue.waiting ? "warn" : "muted"}`} title={queue.waiting || undefined}>
+              {queue.done >= queue.total ? "All launched" : queue.waiting || (queue.current ? `Launching ${nameOf(queue.current)}…` : "Starting…")}
+            </span>
+            {queue.done < queue.total && <Btn sm kind="danger" onClick={() => void stopAll()} title="Stop every launch that has not started its client yet"><Square />Stop all</Btn>}
+          </div>
+        ) : (
+          <div className="lhint">{placeHint}{selected.length > 0 && <span className="muted"> · {selected.length} selected</span>}</div>
+        )}
       </div>
 
       {overlays}
@@ -510,7 +532,7 @@ function NewGroupDialog({ onClose, onCreate }: { onClose: () => void; onCreate: 
   );
 }
 
-function Details({ a, onOpenBrowser, onCheck, onRemove }: { a: Account; onOpenBrowser: () => void; onCheck: () => void; onRemove: () => void }) {
+function Details({ a, onOpenBrowser, onCheck, onClose }: { a: Account; onOpenBrowser: () => void; onCheck: () => void; onClose: () => void }) {
   const { refresh, toast, snap, nameOf } = useApp();
   const [alias, setAlias] = useState(a.alias);
   const [notes, setNotes] = useState(a.notes);
@@ -549,31 +571,38 @@ function Details({ a, onOpenBrowser, onCheck, onRemove }: { a: Account; onOpenBr
 
       <div className="actions">
         <Btn kind="primary" onClick={onOpenBrowser} title={`Open roblox.com in ${browserName}, signed in as this account (its own profile). A sign-in done there is saved automatically.`}><Globe />Open Browser</Btn>
-        <Btn onClick={onCheck} disabled={a.checking}><RefreshCw />Check</Btn>
+        {a.client === "Running"
+          ? <Btn onClick={onClose} title="Close this account's Roblox client (like clicking X). It is not rejoined."><XCircle />Close client</Btn>
+          : <Btn onClick={onCheck} disabled={a.checking}><RefreshCw />Check</Btn>}
       </div>
-      <div className="hint">Right-click the account for copy, paste cookie, groups and remove.</div>
 
+      {/* Saved when the field loses focus, or on Enter. */}
       <Field label="Alias">
-        <div className="inline"><input className={`input ${hide ? "masked" : ""}`} value={alias} onChange={(e) => setAlias(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save({ id: a.id, alias })} placeholder="A name only you see" /><Btn sm onClick={() => save({ id: a.id, alias })} disabled={alias === a.alias}>Set</Btn></div>
-      </Field>
-      <Field label="Group">
-        <div className="inline"><input className="input" value={grp} onChange={(e) => setGrp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save({ id: a.id, group: grp })} placeholder="e.g. Farm" /><Btn sm onClick={() => save({ id: a.id, group: grp })} disabled={grp === a.group}>Set</Btn></div>
+        <input className={`input ${hide ? "masked" : ""}`} value={alias} onChange={(e) => setAlias(e.target.value)} onBlur={() => alias !== a.alias && save({ id: a.id, alias })} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} placeholder="A name only you see" />
       </Field>
       <Field label="Description">
-        <textarea className="textarea" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes…" />
-        <div><Btn sm onClick={() => save({ id: a.id, notes })} disabled={notes === a.notes}>Set description</Btn></div>
+        <textarea className="textarea" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== a.notes && save({ id: a.id, notes })} placeholder="Notes…" />
       </Field>
       <Toggle checked={a.is_main} onChange={async (v) => { await api.setMain(v ? a.id : null); await refresh(); }} label="Main account" hint="Left out of Select All, and never given the performance settings." />
+      <details className="more">
+        <summary>More for this account</summary>
+        <div>
+      <Field label="Group">
+        <input className="input" value={grp} onChange={(e) => setGrp(e.target.value)} onBlur={() => grp !== a.group && save({ id: a.id, group: grp })} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} placeholder="e.g. Farm" />
+      </Field>
       <Toggle checked={a.favorite} onChange={(v) => save({ id: a.id, favorite: v })} label="Favorite" />
       {!a.is_main && (
         <>
           <Toggle checked={a.full_quality} onChange={(v) => save({ id: a.id, full_quality: v })} label="Full quality" hint={perfOn ? "Keeps the user's own graphics for this account; the FPS cap still applies." : "Performance settings are off (Settings → Performance), so this changes nothing yet."} />
           <Field label="FPS cap for this account" hint={perfOn ? "Blank uses the global cap." : "Takes effect when performance settings are on."}>
-            <div className="inline"><input className="input" style={{ maxWidth: 110 }} type="number" min={5} max={360} placeholder="global" value={fps} onChange={(e) => setFps(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save({ id: a.id, fps_cap: fps.trim() ? Math.max(5, Math.min(360, Number(fps))) : null, clear_fps_cap: !fps.trim() })} /><Btn sm onClick={() => save({ id: a.id, fps_cap: fps.trim() ? Math.max(5, Math.min(360, Number(fps))) : null, clear_fps_cap: !fps.trim() })} disabled={(fps.trim() ? Number(fps) : null) === a.fps_cap}>Set</Btn></div>
+            <input className="input" style={{ maxWidth: 110 }} type="number" min={5} max={360} placeholder="global" value={fps} onChange={(e) => setFps(e.target.value)}
+              onBlur={() => (fps.trim() ? Number(fps) : null) !== a.fps_cap && save({ id: a.id, fps_cap: fps.trim() ? Math.max(5, Math.min(360, Number(fps))) : null, clear_fps_cap: !fps.trim() })}
+              onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} />
           </Field>
         </>
       )}
-      <div><Btn kind="danger" sm onClick={onRemove}><Trash2 />Remove account</Btn></div>
+        </div>
+      </details>
     </>
   );
 }

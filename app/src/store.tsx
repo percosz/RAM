@@ -2,7 +2,7 @@
 // the update offer and the crash counter.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type Account, type GraphicsSettings, type LimitSettings, type Settings, type Snapshot } from "./api";
+import { api, type Account, type GraphicsSettings, type LimitSettings, type QueueProgress, type Settings, type Snapshot } from "./api";
 import type { ToastItem } from "./components";
 
 export interface UpdateOffer {
@@ -30,6 +30,8 @@ interface Ctx {
   toasts: ToastItem[];
   dismissToast: (id: number) => void;
   launchStatus: Record<number, { state: string; message: string }>;
+  /** Launches in progress ("2/6"), or null when nothing is queued. */
+  queue: QueueProgress | null;
   update: UpdateOffer | null;
   checkForUpdate: (manual: boolean) => Promise<string>;
   installUpdate: () => Promise<void>;
@@ -102,6 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<number[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [launchStatus, setLaunchStatus] = useState<Record<number, { state: string; message: string }>>({});
+  const [queue, setQueue] = useState<QueueProgress | null>(null);
   const [update, setUpdate] = useState<UpdateOffer | null>(null);
   const [crashCount, setCrashCount] = useState(0);
   const toastId = useRef(1);
@@ -212,6 +215,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (e.state === "Failed") toast(e.message, "bad");
       expiry.set(e.account, window.setTimeout(() => clear(e.account), e.state === "Failed" ? 30_000 : 120_000));
     }).then((u) => unsubs.push(u));
+    // "Launching 2/6": shown while anything is queued, and for a few
+    // seconds after the last one started.
+    let queueDone: number | null = null;
+    api.onLaunchQueue((q) => {
+      if (queueDone != null) { window.clearTimeout(queueDone); queueDone = null; }
+      if (q.stopped) toast(`Stopped ${q.stopped} queued launch${q.stopped === 1 ? "" : "es"}.`, "warn");
+      if (q.total === 0) { setQueue(null); return; }
+      setQueue(q);
+      if (q.done >= q.total) queueDone = window.setTimeout(() => setQueue(null), 4000);
+    }).then((u) => unsubs.push(u));
     api.onCrashesChanged((n) => setCrashCount((c) => c + n)).then((u) => unsubs.push(u));
     api.onUpdateProgress((p) => setUpdate((u) => (u ? { ...u, state: p.done ? "installing" : "downloading", progress: p.done ? 1 : p.total ? Math.min(1, p.got / p.total) : 0 } : u))).then((u) => unsubs.push(u));
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -267,9 +280,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     snap, accounts: snap?.accounts ?? [], settings: snap?.settings ?? null, refresh, saveSettings, saveGraphics, saveLimits,
-    selected, setSelected, toast, toasts, dismissToast, launchStatus,
+    selected, setSelected, toast, toasts, dismissToast, launchStatus, queue,
     update, checkForUpdate, installUpdate, dismissUpdate, crashCount, clearCrashCount, nameOf,
-  }), [nameOf, saveLimits, snap, refresh, saveSettings, saveGraphics, selected, toast, toasts, dismissToast, launchStatus, update, checkForUpdate, installUpdate, dismissUpdate, crashCount, clearCrashCount]);
+  }), [nameOf, saveLimits, snap, refresh, saveSettings, saveGraphics, selected, toast, toasts, dismissToast, launchStatus, queue, update, checkForUpdate, installUpdate, dismissUpdate, crashCount, clearCrashCount]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

@@ -38,6 +38,13 @@ pub struct Store {
     /// The user's own `GlobalBasicSettings` values while a launch has ours
     /// in place, so a crash mid-launch can still put them back.
     pub xml_undo: Option<crate::client_settings::XmlUndo>,
+    /// The user's own `GlobalBasicSettings` values and the alt values RAM
+    /// last wrote, kept after a launch is over: a Roblox client saves its
+    /// whole settings file when it closes, so every alt that closes later
+    /// writes the alt values back over the user's. Each time a client
+    /// closes, the values that match the alt ones are put back to these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_settings: Option<crate::client_settings::XmlUndo>,
     /// Window, sound, CPU, memory and bandwidth limits for alt clients.
     pub limits: LimitSettings,
 }
@@ -60,6 +67,7 @@ impl Default for Store {
             graphics: Default::default(),
             crashes: Vec::new(),
             xml_undo: None,
+            own_settings: None,
             limits: LimitSettings::default(),
         };
         s.ensure_builtin_games();
@@ -609,6 +617,11 @@ pub struct Settings {
     /// is replaced by another sign-in, or has its sign-in refused.
     #[serde(default = "yes")]
     pub notify_ended: bool,
+    /// Before each launch, wait while the PC is short of memory for another
+    /// client, and stop the batch if it stays short (a full commit limit
+    /// makes Windows close programs).
+    #[serde(default = "yes")]
+    pub memory_guard: bool,
     /// How much of the theme's colour covers the desktop when a backdrop is
     /// on, in percent (lower is more see-through).
     #[serde(default = "default_backdrop_tint")]
@@ -656,6 +669,7 @@ impl Default for Settings {
             gpu_rendering: false,
             streamer_mode: false,
             notify_ended: true,
+            memory_guard: true,
             backdrop_tint: default_backdrop_tint(),
             browser: String::new(),
             window: None,
@@ -760,6 +774,9 @@ pub struct LimitSettings {
     /// Bandwidth limit for all Roblox clients in kbit/s (Windows QoS
     /// policy; needs an administrator prompt). 0 = off.
     pub bandwidth_kbps: u32,
+    /// Arrange the alt client windows in a grid on the main screen each
+    /// time one joins a game.
+    pub tile_on_launch: bool,
 }
 
 impl Default for LimitSettings {
@@ -774,6 +791,7 @@ impl Default for LimitSettings {
             efficiency_mode: false,
             trim_every_min: 0,
             bandwidth_kbps: 0,
+            tile_on_launch: false,
         }
     }
 }

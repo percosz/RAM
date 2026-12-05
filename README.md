@@ -9,9 +9,17 @@ and keep the alts light on your PC.
 
 this is vibe coded!!!!!!!!! if you dont like it then i recomend using ic3wolfs account manager. this project aims to add a lot of qol while being faithful to the original. this is pretty decent for 23s and just regular use, i didnt like the old account manager because its ugly
 
-[![Latest release](https://img.shields.io/github/v/release/percosz/RAM?label=download&color=cba6f7)](https://github.com/percosz/RAM/releases/latest)
+[![Download the latest release](https://img.shields.io/badge/Download%20latest%20release-2ea043?style=for-the-badge&logo=github&logoColor=white)](https://github.com/percosz/RAM/releases/latest)
+
+[![Total downloads](https://img.shields.io/github/downloads/percosz/RAM/total?label=Total%20Downloads&color=2ea043)](https://github.com/percosz/RAM/releases)
+[![Latest release downloads](https://img.shields.io/github/downloads/percosz/RAM/latest/total?label=Latest%20Release%20Downloads&color=4c8eda)](https://github.com/percosz/RAM/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/percosz/RAM?label=Latest%20Release&color=e8743b)](https://github.com/percosz/RAM/releases/latest)
 [![Build](https://github.com/percosz/RAM/actions/workflows/release.yml/badge.svg)](https://github.com/percosz/RAM/actions/workflows/release.yml)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
+
+Download counts are GitHub's totals for every file on every release. They
+include the small update-check file each installed copy fetches, so they
+are higher than the number of installs.
 
 ![Accounts](docs/screenshot-accounts.png)
 
@@ -230,6 +238,65 @@ auto-updater verifies every update against RAM's own release signature.
   client processes from the outside. The bandwidth limit is the one setting
   that changes Windows itself (a network policy named `RAM-Roblox`); remove
   it in Settings, or it goes away when the PC restarts.
+
+## FAQ
+
+**Why is RAM flagged as a virus, or why does Windows SmartScreen warn about it?**
+RAM is not signed with a paid code-signing certificate and is downloaded by
+few people, so Windows and some antivirus programs have no reputation for it
+yet and warn by default. Some also flag it on behaviour alone: an account
+manager stores session cookies, opens browser profiles, holds Roblox's
+single-instance lock and resizes, mutes or slows down other programs (the
+game clients), which is also what some malware does. What you can check:
+
+- The full source is in this repository, and every release is built from it
+  by GitHub Actions ([the release workflow](.github/workflows/release.yml)),
+  not on someone's PC. Each release page links the build that made it.
+- Download it only from [Releases](https://github.com/percosz/RAM/releases).
+  A copy from anywhere else may not be this program.
+- You can upload the installer to [VirusTotal](https://www.virustotal.com)
+  yourself. A few generic or "heuristic" hits are usual for unsigned tools;
+  a named trojan family from many engines is not, so do not run that file.
+- SmartScreen: **More info → Run anyway**. If your antivirus quarantines a
+  copy you downloaded from Releases, restore it and add an exception for the
+  RAM folder.
+
+**Can my accounts get banned for using RAM?**
+Roblox does not officially support running several clients at once. RAM
+does not inject into or modify the Roblox client: it launches it the normal
+way, with a one-time ticket, and changes only Roblox's own settings files.
+Roblox has said its enforcement is aimed at modified clients, but nobody
+outside Roblox can promise anything. Use it at your own risk.
+
+**Can my cookies leave this PC?**
+Not without you. The vault is locked to this PC with Windows Hello: its key
+sits in the PC's security chip (TPM), so a copy of the file is useless on any
+other computer, and opening it needs your PIN, face or fingerprint. Copying a
+cookie, exporting or making a backup asks for Windows Hello again. Malware
+with administrator rights can get around anything a normal program does, and
+if Windows is reinstalled or the TPM is cleared the vault cannot be opened
+again, so keep a password backup (Settings → Data → Back up everything).
+
+**Why does each Roblox client use so much memory?**
+That is the game, not RAM. A Rogue Lineage client at the lowest settings
+uses about 2.4 GB of RAM and reserves about 3.3 GB. With many alts, make the
+Windows page file bigger, and leave **Wait for memory before each launch**
+on (Settings → Launching): RAM then pauses the batch instead of filling the
+PC until Windows starts closing programs.
+
+**My own Roblox is stuck at 5 FPS, low graphics or no sound.**
+Before 1.0, an alt that closed could save its settings over yours. RAM now
+puts your values back every time an alt closes. If they were already
+overwritten, set them once in your own client; RAM keeps them from then on.
+
+**How many accounts can I run?**
+As many as your memory allows: roughly free RAM plus page file divided by
+3.5 GB. The status bar's **Clients** menu minimizes, tiles or closes them all
+at once.
+
+**Does RAM need administrator rights?**
+No. Only the optional bandwidth limit asks for administrator approval,
+because it is a Windows network policy.
 
 ## Building
 

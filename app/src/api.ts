@@ -81,6 +81,8 @@ export interface Settings {
   /** Keep RAM's window above every other window. */
   always_on_top: boolean;
   notify_ended: boolean;
+  /** Wait before a launch while memory is short, and stop the batch if it stays short. */
+  memory_guard: boolean;
   /** RAM's window is left out of screen captures; notification names are masked. */
   streamer_mode: boolean;
   /** Let RAM's own window use the graphics card (applies at the next start). */
@@ -129,6 +131,7 @@ export interface LimitSettings {
   efficiency_mode: boolean;
   trim_every_min: number;
   bandwidth_kbps: number;
+  tile_on_launch: boolean;
 }
 
 export interface BrowserChoice { name: string; path: string; is_default: boolean; }
@@ -186,6 +189,8 @@ export interface AccountPatch {
 }
 
 export interface LaunchEvent { account: number; state: string; message: string; }
+/** Launches queued across every running batch: "Launching 2/6". */
+export interface QueueProgress { total: number; started: number; done: number; current: string; waiting: string; stopped: number; }
 
 export type EndKind = "Closed" | "Disconnected" | "Crashed" | "Teleported" | "Replaced" | "SignedOut";
 export interface CrashRecord {
@@ -219,6 +224,10 @@ export const api = {
   setLimits: (limits: LimitSettings) => invoke<LimitSettings>("set_limits", { limits }),
   applyBandwidth: (kbps: number) => invoke<LimitSettings>("apply_bandwidth", { kbps }),
   clientsMinimizeAll: (minimize: boolean) => invoke<number>("clients_minimize_all", { minimize }),
+  clientsTile: () => invoke<number>("clients_tile"),
+  clientsClose: (ids: number[]) => invoke<number>("clients_close", { ids }),
+  clientsCloseAlts: () => invoke<number>("clients_close_alts"),
+  launchStop: () => invoke<number>("launch_stop"),
   notifyTest: () => invoke<void>("notify_test"),
   importFind: () => invoke<FoundFile[]>("import_find"),
   signinStart: () => invoke<string>("signin_start"),
@@ -288,6 +297,7 @@ export const api = {
 
   onAccountUpdated: (cb: (id: number) => void): Promise<UnlistenFn> => listen<number>("account-updated", (e) => cb(e.payload)),
   onLaunchStatus: (cb: (e: LaunchEvent) => void): Promise<UnlistenFn> => listen<LaunchEvent>("launch-status", (e) => cb(e.payload)),
+  onLaunchQueue: (cb: (q: QueueProgress) => void): Promise<UnlistenFn> => listen<QueueProgress>("launch-queue", (e) => cb(e.payload)),
   onCrashesChanged: (cb: (n: number) => void): Promise<UnlistenFn> => listen<number>("crashes-changed", (e) => cb(e.payload)),
   onUpdateProgress: (cb: (p: UpdateProgress) => void): Promise<UnlistenFn> => listen<UpdateProgress>("update-progress", (e) => cb(e.payload)),
 };

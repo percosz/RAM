@@ -21,6 +21,196 @@ fn emit_account(app: &AppHandle, id: AccountId) {
     let _ = app.emit("account-updated", id);
 }
 
+/// Accounts queued to launch across every batch that is running: how many
+/// have started, how many are done, and a generation that Stop all bumps so
+/// every running batch sees it was stopped.
+struct Queue {
+    gen: u64,
+    total: u32,
+    started: u32,
+    done: u32,
+    current: String,
+    waiting: String,
+}
+
+static QUEUE: std::sync::Mutex<Queue> = std::sync::Mutex::new(Queue { gen: 0, total: 0, started: 0, done: 0, current: String::new(), waiting: String::new() });
+
+/// What the launch bar shows: "Launching 2/6 · name" and Stop all.
+#[derive(serde::Serialize, Clone)]
+pub struct QueueProgress {
+    pub total: u32,
+    pub started: u32,
+    pub done: u32,
+    pub current: String,
+    /// Why the queue is paused (waiting for memory), or "".
+    pub waiting: String,
+    /// How many launches Stop all cancelled (only on that event).
+    pub stopped: u32,
+}
+
+fn emit_queue(app: &AppHandle, q: &Queue, stopped: u32) {
+    let _ = app.emit("launch-queue", QueueProgress { total: q.total, started: q.started, done: q.done, current: q.current.clone(), waiting: q.waiting.clone(), stopped });
+}
+
+fn queue() -> std::sync::MutexGuard<'static, Queue> {
+    QUEUE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Adds a batch of `n` launches; returns its generation.
+fn queue_add(app: &AppHandle, n: usize) -> u64 {
+    let mut q = queue();
+    q.total += n as u32;
+    emit_queue(app, &q, 0);
+    q.gen
+}
+
+fn queue_cancelled(gen: u64) -> bool {
+    queue().gen != gen
+}
+
+/// Marks the start of one launch (the "2" of "2/6").
+fn queue_start(app: &AppHandle, gen: u64, name: &str) {
+    let mut q = queue();
+    if q.gen == gen {
+        q.started = (q.started + 1).min(q.total);
+        q.current = name.to_string();
+        q.waiting.clear();
+        emit_queue(app, &q, 0);
+    }
+}
+
+fn queue_waiting(app: &AppHandle, gen: u64, why: &str) {
+    let mut q = queue();
+    if q.gen == gen && q.waiting != why {
+        q.waiting = why.to_string();
+        emit_queue(app, &q, 0);
+    }
+}
+
+/// Counts one launch as done however its iteration ends (a `continue`
+/// included). When everything queued is done the counters start over.
+struct QueueStep<'a> {
+    app: &'a AppHandle,
+    gen: u64,
+}
+
+impl Drop for QueueStep<'_> {
+    fn drop(&mut self) {
+        let mut q = queue();
+        if q.gen != self.gen {
+            return;
+        }
+        q.done = (q.done + 1).min(q.total);
+        q.waiting.clear();
+        if q.done >= q.total {
+            q.current.clear();
+        }
+        emit_queue(self.app, &q, 0);
+        if q.done >= q.total {
+            q.total = 0;
+            q.started = 0;
+            q.done = 0;
+        }
+    }
+}
+
+/// Sleeps in short steps; false when the batch was stopped meanwhile.
+fn queue_sleep(gen: u64, d: std::time::Duration) -> bool {
+    let until = std::time::Instant::now() + d;
+    while std::time::Instant::now() < until {
+        if queue_cancelled(gen) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    !queue_cancelled(gen)
+}
+
+/// Stops every queued launch that has not started its client yet, and any
+/// rejoin waiting to happen. Clients already starting are left alone.
+/// Returns how many launches were cancelled.
+#[tauri::command(async)]
+pub fn launch_stop(app: AppHandle, state: State<'_, Shared>) -> Result<u32, String> {
+    let cancelled = {
+        let mut q = queue();
+        let n = q.total.saturating_sub(q.started);
+        q.gen += 1;
+        q.total = 0;
+        q.started = 0;
+        q.done = 0;
+        q.current.clear();
+        q.waiting.clear();
+        emit_queue(&app, &q, n);
+        n
+    };
+    let mut s = lock(&state)?;
+    let rejoins = s.diag.rejoin.len();
+    for id in s.diag.rejoin.keys().copied().collect::<Vec<_>>() {
+        emit_launch(&app, id, "Exited", "");
+    }
+    s.diag.rejoin.clear();
+    s.log.info(&format!("launch: Stop all: {cancelled} queued launch(es) and {rejoins} pending rejoin(s) cancelled"));
+    Ok(cancelled + rejoins as u32)
+}
+
+/// Memory a Roblox client needs to start: measured ~2.4 GB in RAM and
+/// ~3.3 GB of commit per Rogue Lineage client at the lowest settings.
+const CLIENT_COMMIT: u64 = 3_500 * 1024 * 1024;
+const MIN_FREE_PHYSICAL: u64 = 1_024 * 1024 * 1024;
+const MEMORY_WAIT_SECS: u64 = 60;
+
+/// Whether the PC has room for one more client.
+pub fn memory_ok(free_physical: u64, free_commit: u64) -> bool {
+    free_commit >= CLIENT_COMMIT && free_physical >= MIN_FREE_PHYSICAL
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+}
+
+/// Before a launch: waits (up to a minute) while memory is short. False
+/// when it stayed short (the batch is then stopped) or the batch was
+/// stopped meanwhile.
+fn wait_for_memory(app: &AppHandle, gen: u64, id: AccountId) -> bool {
+    let on = app.state::<Shared>().lock().map(|s| s.store.settings.memory_guard).unwrap_or(true);
+    if !on {
+        return true;
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(MEMORY_WAIT_SECS);
+    loop {
+        let Some((phys, commit)) = ram_win::process::memory_headroom() else { return true };
+        if memory_ok(phys, commit) {
+            queue_waiting(app, gen, "");
+            return true;
+        }
+        let why = format!("Waiting for memory: {} free to start programs, {} free RAM. A client needs about {}.", gb(commit), gb(phys), gb(CLIENT_COMMIT));
+        queue_waiting(app, gen, &why);
+        emit_launch(app, id, "Launching", why.clone());
+        if std::time::Instant::now() >= until {
+            let msg = format!("Stopped: not enough memory for another client ({} free to start programs). Close some clients, or make the page file bigger.", gb(commit));
+            if let Ok(s) = app.state::<Shared>().lock() {
+                s.log.warn(&format!("launch: memory guard stopped the queue ({} commit, {} physical free)", gb(commit), gb(phys)));
+            }
+            emit_launch(app, id, "Failed", msg);
+            let mut q = queue();
+            if q.gen == gen {
+                let n = q.total.saturating_sub(q.started);
+                q.gen += 1;
+                q.total = 0;
+                q.started = 0;
+                q.done = 0;
+                q.current.clear();
+                q.waiting.clear();
+                emit_queue(app, &q, n);
+            }
+            return false;
+        }
+        if !queue_sleep(gen, std::time::Duration::from_secs(2)) {
+            return false;
+        }
+    }
+}
+
 fn emit_launch(app: &AppHandle, account: AccountId, state: &str, message: impl Into<String>) {
     let _ = app.emit("launch-status", LaunchEvent { account, state: state.to_string(), message: message.into() });
 }
@@ -336,6 +526,14 @@ struct Session {
 }
 
 static SESSION: std::sync::Mutex<Option<Session>> = std::sync::Mutex::new(None);
+
+/// Whether alt settings are deliberately in place for launches right now.
+/// Never waits: a busy session lock counts as active, so a caller holding
+/// the state lock cannot deadlock with a launch (which takes SESSION, then
+/// the state).
+pub fn session_active() -> bool {
+    SESSION.try_lock().map(|s| s.is_some()).unwrap_or(true)
+}
 /// Whether the thread that puts the settings back is running.
 static SETTLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -357,6 +555,11 @@ fn apply_effective(app: &AppHandle, id: AccountId, eff: &client_settings::Effect
     if eff.fps_cap > 0 || eff.low_graphics || eff.mute {
         let path = ram_win::paths::local_app_data().map(|p| p.join("Roblox").join("GlobalBasicSettings_13.xml"));
         if let Some(path) = path {
+            if let Some(own) = s.store.own_settings.clone().filter(|o| o.path == path) {
+                if let Ok(true) = client_settings::settle(&own.path, &own) {
+                    s.log.info("launch: your own Roblox settings were put back first (an alt had saved its values over them)");
+                }
+            }
             let file = client_settings::XmlFile::new(path);
             let (_, current) = file.read();
             let want = client_settings::xml_for_launch(eff, &current);
@@ -415,6 +618,9 @@ fn restore_session(app: &AppHandle, session: Session) {
         if let Err(e) = u.put_back() {
             s.log.warn(&format!("settings restore: {e}"));
         }
+        // Kept: the alts started under this session will save their values
+        // over the user's when they close; the watcher puts them back.
+        s.store.own_settings = Some(u);
         s.store.xml_undo = None;
         s.save();
     }
@@ -545,11 +751,19 @@ fn run_launches(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model
         let http = WinHttp::new();
         let mut first = true;
         let ids = batch_order(&app, ids);
+        let gen = queue_add(&app, ids.len());
         for id in ids {
-            if !first && spacing > 0 {
-                std::thread::sleep(std::time::Duration::from_secs(spacing as u64));
+            if !first && spacing > 0 && !queue_sleep(gen, std::time::Duration::from_secs(spacing as u64)) {
+                break;
             }
             first = false;
+            if queue_cancelled(gen) || !wait_for_memory(&app, gen, id) {
+                emit_launch(&app, id, "Exited", "");
+                break;
+            }
+            let name = app.state::<Shared>().lock().ok().and_then(|s| s.store.account(id).map(|a| a.username.clone())).unwrap_or_default();
+            queue_start(&app, gen, &name);
+            let _step = QueueStep { app: &app, gen };
             let cookie = {
                 let st = app.state::<Shared>();
                 let Ok(mut s) = st.lock() else { return };
@@ -578,6 +792,13 @@ fn run_launches(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model
                             s.diag.launches.push(crate::cmd_diag::PendingLaunch { account: id, browser_tracker_id: btid.clone(), at: now() });
                             s.diag.reads.remove(&btid);
                         }
+                    }
+                    if queue_cancelled(gen) {
+                        // Stopped while this one waited for the clients before it.
+                        emit_launch(&app, id, "Exited", "");
+                        drop(_serial);
+                        ensure_settler(app.clone());
+                        continue;
                     }
                     match ram_win::launch::launch_protocol(&uri) {
                         Ok(()) => {
@@ -656,6 +877,16 @@ fn run_launches(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model
 #[cfg(test)]
 mod order_tests {
     use super::order_by_settings;
+    use super::{memory_ok, CLIENT_COMMIT};
+
+    #[test]
+    fn the_memory_guard_needs_room_for_a_whole_client() {
+        const G: u64 = 1024 * 1024 * 1024;
+        assert!(memory_ok(8 * G, 20 * G));
+        assert!(!memory_ok(8 * G, 3 * G), "not enough commit: Windows would start closing programs");
+        assert!(!memory_ok(G / 2, 20 * G), "almost no RAM left: everything would crawl");
+        assert!(memory_ok(G, CLIENT_COMMIT));
+    }
 
     #[test]
     fn accounts_with_the_same_settings_launch_together() {

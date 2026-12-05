@@ -113,6 +113,9 @@ pub struct DiagState {
     /// How each account last joined (this session), for auto-rejoin.
     pub last_launch: HashMap<AccountId, LastLaunch>,
     pub rejoin: HashMap<AccountId, RejoinState>,
+    /// A client closed since the user's own Roblox settings were last
+    /// checked: it may have saved alt values over them.
+    pub settle_due: bool,
 }
 
 impl Default for DiagState {
@@ -125,6 +128,7 @@ impl Default for DiagState {
             jobs: ram_win::WinJobs::new(),
             last_launch: HashMap::new(),
             rejoin: HashMap::new(),
+            settle_due: false,
         }
     }
 }
@@ -133,6 +137,7 @@ impl Default for DiagState {
 /// (these calls can wait on the client for up to a second).
 enum Act {
     OnJoin { pid: u32, tiny: Option<(i32, i32)>, minimize: bool, mute: bool },
+    Tile { pids: Vec<u32> },
     Trim { pid: u32 },
 }
 
@@ -162,6 +167,9 @@ fn perform(acts: Vec<Act>) {
                 }
                 Act::Trim { pid } => {
                     let _ = ram_win::client_ctl::trim_memory(pid);
+                }
+                Act::Tile { pids } => {
+                    tile_now(&pids);
                 }
             }
         }
@@ -583,8 +591,18 @@ fn tick(app: &AppHandle) {
                 w.limits.efficiency = want_eff;
             }
         }
-        if !exempt && in_game && !on_join && (limits.tiny_on_launch || limits.minimize_on_launch || limits.mute_on_launch) {
-            acts.push(Act::OnJoin { pid: key.pid, tiny: limits.tiny_on_launch.then(|| limits.tiny_size()), minimize: limits.minimize_on_launch, mute: limits.mute_on_launch });
+        if !exempt && in_game && !on_join && limits.tile_on_launch {
+            // Every alt window gets its cell again, this one included.
+            let mut pids = alt_pids(&s);
+            if !pids.contains(&key.pid) {
+                pids.push(key.pid);
+            }
+            acts.push(Act::Tile { pids });
+        }
+        if !exempt && in_game && !on_join && (limits.tiny_on_launch || limits.minimize_on_launch || limits.mute_on_launch || limits.tile_on_launch) {
+            // Tiling decides the size; "start tiny" would undo it.
+            let tiny = (limits.tiny_on_launch && !limits.tile_on_launch).then(|| limits.tiny_size());
+            acts.push(Act::OnJoin { pid: key.pid, tiny, minimize: limits.minimize_on_launch, mute: limits.mute_on_launch });
             if let Some(w) = s.diag.watched.get_mut(key) {
                 w.limits.on_join = true;
             }
@@ -642,6 +660,9 @@ fn tick(app: &AppHandle) {
     // Gone clients: classify and record.
     let mut ended_named: Vec<(String, EndKind, i64)> = Vec::new();
     let gone: Vec<ProcKey> = keys.iter().copied().filter(|k| !alive.contains(k)).collect();
+    if !gone.is_empty() {
+        s.diag.settle_due = true;
+    }
     let mut recorded = 0;
     for key in gone {
         let Some(mut w) = s.diag.watched.remove(&key) else { continue };
@@ -736,6 +757,23 @@ fn tick(app: &AppHandle) {
         s.log.info(&format!("rejoin: launching account {id}, attempt {}{}", r.attempts, if r.fallback { " (fallback target)" } else { "" }));
         rejoins.push((id, target, model));
     }
+    // A closed client saves its settings file on the way out. Put the user's
+    // own values back wherever it left alt ones (not while a launch has alt
+    // values in place on purpose). A half-written file is tried next tick.
+    if s.diag.settle_due && !crate::cmd_launch::session_active() {
+        match s.store.own_settings.clone() {
+            Some(own) => match ram_core::client_settings::settle(&own.path, &own) {
+                Ok(wrote) => {
+                    s.diag.settle_due = false;
+                    if wrote {
+                        s.log.info("settings: a closed alt had saved its graphics and sound over yours; put yours back");
+                    }
+                }
+                Err(e) => s.log.debug(&format!("settings: will retry putting yours back ({e})")),
+            },
+            None => s.diag.settle_due = false,
+        }
+    }
     let notify = s.store.settings.notify_ended;
     let rejoining = notes.iter().filter(|(_, state, _)| *state == "Launching").count();
     drop(s);
@@ -796,6 +834,79 @@ fn schedule_rejoin(s: &mut crate::state::AppState, id: AccountId, kind: EndKind,
         }
         None => None,
     }
+}
+
+/// Alt clients RAM tracks (linked to an account that is not Main and not
+/// Full quality), oldest first so tiling keeps each window in its cell.
+fn alt_pids(s: &crate::state::AppState) -> Vec<u32> {
+    let mut v: Vec<(i64, u32)> = s
+        .diag
+        .watched
+        .iter()
+        .filter_map(|(k, w)| {
+            let a = w.account?;
+            let exempt = s.store.is_main(a) || s.store.account(a).map(|x| x.full_quality).unwrap_or(true);
+            (!exempt).then_some((w.started, k.pid))
+        })
+        .collect();
+    v.sort();
+    v.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Arranges the windows in a grid over the main screen's work area.
+fn tile_now(pids: &[u32]) -> u32 {
+    let Some((l, t, r, b)) = ram_win::client_ctl::work_area() else { return 0 };
+    let area = ram_core::platform::Rect { left: l, top: t, right: r, bottom: b };
+    let mut n = 0;
+    for (pid, cell) in pids.iter().zip(ram_core::perf::tile_rects(area, pids.len())) {
+        if matches!(ram_win::client_ctl::place(*pid, cell.left, cell.top, cell.width(), cell.height()), Ok(true)) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Tile windows (status bar → Clients): every alt client in a grid.
+#[tauri::command(async)]
+pub fn clients_tile(state: State<'_, Shared>) -> Result<u32, String> {
+    let pids = alt_pids(&*lock(&state)?);
+    Ok(tile_now(&pids))
+}
+
+/// Asks the clients of these accounts to close (a normal window close, as
+/// if the user clicked X). Recorded as Closed, and never rejoined.
+fn close_where(s: &mut crate::state::AppState, keep: impl Fn(AccountId) -> bool) -> u32 {
+    let keys: Vec<ProcKey> = s.diag.watched.iter().filter(|(_, w)| w.account.is_some_and(&keep)).map(|(k, _)| *k).collect();
+    let mut n = 0;
+    for key in keys {
+        if let Some(w) = s.diag.watched.get_mut(&key) {
+            w.closed_by_ram = true;
+        }
+        s.diag.closing.push(key.pid);
+        if let Some(a) = s.diag.watched.get(&key).and_then(|w| w.account) {
+            s.diag.rejoin.remove(&a);
+        }
+        if s.procs.request_close(key).is_ok() {
+            n += 1;
+        }
+    }
+    s.log.info(&format!("clients: asked {n} client(s) to close"));
+    n
+}
+
+/// Close client (an account's right-click menu and details pane).
+#[tauri::command(async)]
+pub fn clients_close(state: State<'_, Shared>, ids: Vec<AccountId>) -> Result<u32, String> {
+    let mut s = lock(&state)?;
+    Ok(close_where(&mut s, |a| ids.contains(&a)))
+}
+
+/// Close all alts: every client RAM launched, except Main's.
+#[tauri::command(async)]
+pub fn clients_close_alts(state: State<'_, Shared>) -> Result<u32, String> {
+    let mut s = lock(&state)?;
+    let main = s.store.main_account;
+    Ok(close_where(&mut s, |a| Some(a) != main))
 }
 
 /// Minimizes (or restores) every running Roblox client. Returns how many

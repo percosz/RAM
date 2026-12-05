@@ -33,24 +33,22 @@ const STEPS: Step[] = [
     </>,
   },
   {
-    view: "accounts", target: ["import", "add"], below: true, icon: <UserPlus />,
+    view: "accounts", target: ["more", "add"], below: true, icon: <UserPlus />,
     title: "Add your accounts",
     body: <ul>
       <li><b>Add</b>: sign in with Roblox in your own browser, paste a cookie, or paste a whole list. <code>username:password</code> lines are signed in for you, one at a time.</li>
-      <li><b>Import</b>: coming from Roblox Account Manager? RAM finds your <code>AccountData.json</code> or its backup, and unlocks it if it has a password.</li>
+      <li>The <b>⋯</b> button holds the rest: <b>Import</b> from Roblox Account Manager, check every sign-in, and hide names for screenshots.</li>
     </ul>,
   },
   {
     view: "accounts", target: ["list"], icon: <ListChecks />,
     title: "Your accounts",
     body: <>
-      <p>Each row shows the avatar, username, alias and whether the sign-in is still valid.</p>
+      <p>Each row shows the avatar, username, alias and Robux. A red <b>Invalid</b> only appears on an account that needs signing in again.</p>
       <ul>
-        <li>The last column and a dot on the avatar show who is <b>in game</b> (here or on another device) or <b>online</b> right now, checked with Roblox regularly; otherwise when the account was last online.</li>
-        <li><b>Tick boxes</b> pick several accounts.</li>
-        <li><b>Drag</b> a row to reorder.</li>
-        <li><b>Right-click</b> for the rest: copy the cookie or password, set as Main, move to a group, remove.</li>
-        <li>The eye button hides names, avatars and Robux for screenshots.</li>
+        <li>The last column and a dot on the avatar show who is <b>in game</b> (here or on another device) or <b>online</b> right now; otherwise when the account was last online.</li>
+        <li><b>Tick boxes</b> pick several accounts. <b>Drag</b> a row to reorder.</li>
+        <li><b>Right-click</b> for the rest: close its client, copy the cookie or password, set as Main, move to a group, remove.</li>
       </ul>
     </>,
   },
@@ -58,24 +56,24 @@ const STEPS: Step[] = [
     view: "accounts", target: ["launch"], icon: <Play />,
     title: "Join a game",
     body: <>
-      <p>Type a <b>Place ID</b> (RAM shows the game's name), tick the accounts and press <b>Join Server</b>. They start one after another.</p>
+      <p>Type a <b>Place ID</b> (RAM shows the game's name), tick the accounts and press <b>Join Server</b>. They start one after another and this bar counts them: <b>2/6</b>, <b>3/6</b>… Changed your mind? <b>Stop all</b> cancels the ones that have not started.</p>
       <p><b>Follow</b> joins the server a user is playing in. The bookmark button keeps your <b>saved places</b> one click away.</p>
-      <p>If an account is already playing somewhere, RAM asks before launching it.</p>
+      <p>If an account is already playing somewhere, RAM asks first, and it pauses the batch if the PC is running out of memory.</p>
     </>,
   },
   {
     view: "accounts", target: ["details"], icon: <PanelRight />,
     title: "One account in detail",
     body: <>
-      <p>Click an account to open it here: alias and description, its own FPS cap, <b>Check</b> the sign-in, and <b>Open Browser</b> signed in as that account in your own browser.</p>
-      <p>Mark your own account as <b>Main</b>. Main is left out of Select All and is never slowed down.</p>
+      <p>Click an account to open it here: <b>Open Browser</b> signed in as that account, <b>Check</b> the sign-in (or <b>Close client</b> while it is playing), and its alias and description, saved as you type.</p>
+      <p>Mark your own account as <b>Main</b>: it is left out of Select All and never slowed down. <b>More for this account</b> holds its group, Favorite, Full quality and its own FPS cap.</p>
       <p>Drag the edge of this pane, or of the sidebar, to resize them.</p>
     </>,
   },
   {
     view: "accounts", target: ["clients-bar"], icon: <Activity />,
     title: "Every client at once",
-    body: <p><b>Minimize all</b> and <b>Restore all</b> act on every open Roblox client in one click, without taking focus from the window you are in.</p>,
+    body: <p>The <b>Clients</b> menu acts on every open Roblox client: <b>Minimize all</b>, <b>Restore all</b>, <b>Tile alt windows</b> in a grid, and <b>Close all alts</b>. None of them takes focus from the window you are in.</p>,
   },
   {
     view: "diagnostics", target: ["nav-diagnostics"], icon: <Stethoscope />,
@@ -95,15 +93,15 @@ const STEPS: Step[] = [
     view: "settings", target: ["perf"], scroll: true, icon: <Gauge />,
     title: "Make alts lighter",
     body: <>
-      <p>Pick a preset to cap the FPS and lower the graphics of alt clients. Your own Roblox settings are put back right after each launch.</p>
-      <p>Further down, <b>Running clients</b> can minimize, shrink or mute alts when they start and limit their CPU in the background. Main is always left alone.</p>
+      <p>Pick a preset to cap the FPS and lower the graphics of alt clients. Your own Roblox settings are put back after each launch, and again whenever an alt closes.</p>
+      <p>Further down, <b>Running clients</b> can minimize, tile, shrink or mute alts when they join and limit their CPU in the background. Main is always left alone.</p>
     </>,
   },
   {
     view: "settings", target: ["backdrop"], scroll: true, icon: <Palette />,
     title: "Make it yours",
     body: <ul>
-      <li>Nearly thirty <b>themes</b>, from palettes to Windows XP, Vista and Frutiger Aero.</li>
+      <li>Over thirty <b>themes</b>, from palettes to Windows XP, Vista and Frutiger Aero, and any <b>font</b> on your PC.</li>
       <li>A <b>see-through window</b>, with a slider for how much shows through.</li>
       <li><b>Always on top</b> and <b>Hide names</b> are in the same place, and so is <b>Streamer mode</b>, which keeps RAM's window out of recordings and streams altogether.</li>
     </ul>,
@@ -114,9 +112,9 @@ const STEPS: Step[] = [
     body: <p><b>Back up everything</b> writes your accounts, settings, cookies and saved passwords to one file, encrypted with a password you choose. <b>Restore</b> it on this PC or another one.</p>,
   },
   {
-    view: "accounts", target: ["vault"], icon: <ShieldCheck />,
-    title: "Cookies stay encrypted",
-    body: <p>Sign-in cookies and saved passwords live in an encrypted vault on this PC. Copying one asks for Windows Hello or your master password. This button shows the vault's state; click it to set it up or unlock it.</p>,
+    icon: <ShieldCheck />,
+    title: "Cookies stay on this PC",
+    body: <p>Sign-in cookies and saved passwords live in an encrypted vault locked to this PC with Windows Hello: a copy of the file is useless anywhere else, and nothing opens it without your PIN, face or fingerprint. Copying, exporting or backing up asks for Windows Hello too. It is in <b>Settings → Security</b>.</p>,
   },
   {
     icon: <PartyPopper />,
