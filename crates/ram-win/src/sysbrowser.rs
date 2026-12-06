@@ -364,9 +364,11 @@ impl Read for Prefixed {
 // CDP client
 // ---------------------------------------------------------------------------
 
+/// One socket for both directions: RAM never duplicates it, because
+/// `TcpStream::try_clone` opens RAM's own process for handle duplication,
+/// which RAM's locked-down process (harden.rs) refuses even to itself.
 struct Cdp {
     reader: Prefixed,
-    writer: TcpStream,
     next_id: u64,
 }
 
@@ -429,16 +431,12 @@ impl Cdp {
             return Err(format!("WebSocket handshake refused: {status}{hint}"));
         }
         let pending = buf[header_end + 4..].to_vec();
-        let writer = stream
-            .try_clone()
-            .map_err(|e| format!("socket clone: {e}"))?;
         Ok(Cdp {
             reader: Prefixed {
                 pending,
                 at: 0,
                 stream,
             },
-            writer,
             next_id: 0,
         })
     }
@@ -447,7 +445,8 @@ impl Cdp {
         let rnd = crate::crypto::random_bytes(4);
         let mask = [rnd[0], rnd[1], rnd[2], rnd[3]];
         let frame = encode_frame(true, opcode, payload, Some(mask));
-        self.writer
+        self.reader
+            .stream
             .write_all(&frame)
             .map_err(|e| format!("WebSocket write: {e}"))
     }
@@ -535,7 +534,7 @@ impl Cdp {
 
     fn close(mut self) {
         let _ = self.send_frame(OP_CLOSE, &[0x03, 0xE8]);
-        let _ = self.writer.shutdown(std::net::Shutdown::Both);
+        let _ = self.reader.stream.shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -652,16 +651,21 @@ fn wait_for_devtools(
 ) -> Result<Cdp, String> {
     let start = Instant::now();
     let mut exited_at: Option<Instant> = None;
+    // Why the last connection attempt failed, for the error message.
+    let mut last_err = String::new();
     loop {
         if let Some((port, path)) = read_port_file(profile_dir) {
-            if let Ok(cdp) = Cdp::connect_to(port, &path) {
-                return Ok(cdp);
+            match Cdp::connect_to(port, &path) {
+                Ok(cdp) => return Ok(cdp),
+                Err(e) => last_err = e,
             }
         }
         if start.elapsed() >= START_TIMEOUT {
-            return Err(format!(
-                "{name} did not open its DevTools port within 15 s"
-            ));
+            return Err(if last_err.is_empty() {
+                format!("{name} did not open its DevTools port within 15 s")
+            } else {
+                format!("{name} opened its DevTools port, but RAM could not connect: {last_err}")
+            });
         }
         // A process that exited without ever writing the port file (and
         // where no live instance answers) did not start. Allow a short grace

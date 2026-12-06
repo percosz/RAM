@@ -45,7 +45,7 @@ const STEPS: Step[] = [
     view: "accounts", target: ["list"], icon: <ListChecks />,
     title: "Your accounts",
     body: <>
-      <p>Each row shows the avatar, username, alias and Robux. A red <b>Invalid</b> only appears on an account that needs signing in again.</p>
+      <p>Each row shows the avatar, username and alias, a small <b>Valid</b> or red <b>Invalid</b> for its sign-in, and whether it is in a game: <b>green</b> on this PC, yellow on another device. Robux and the rest are in the details pane.</p>
       <ul>
         <li>The last column and a dot on the avatar show who is <b>in game</b> (here or on another device) or <b>online</b> right now; otherwise when the account was last online.</li>
         <li><b>Tick boxes</b> pick several accounts. <b>Drag</b> a row to reorder.</li>
@@ -74,7 +74,7 @@ const STEPS: Step[] = [
   {
     view: "accounts", target: ["clients-bar"], icon: <Activity />,
     title: "Every client at once",
-    body: <p>The <b>Clients</b> menu acts on every open Roblox client: <b>Minimize all</b>, <b>Restore all</b>, <b>Tile alt windows</b> in a grid, and <b>Close all alts</b>. None of them takes focus from the window you are in.</p>,
+    body: <p>The <b>Clients</b> menu lists every open Roblox client by account, with its game, time open and memory, and a <b>Show</b> or <b>Minimize</b> button for each. Below that: <b>Minimize all</b>, <b>Restore all</b>, <b>Tile alt windows</b> in a grid, and <b>Close all alts</b>.</p>,
   },
   {
     view: "diagnostics", target: ["nav-diagnostics"], icon: <Stethoscope />,

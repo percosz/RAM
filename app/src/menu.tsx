@@ -50,13 +50,24 @@ function Sub({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
   );
 }
 
-export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
+export function ContextMenu({ x, y, items, onClose, top, className }: { x: number; y: number; items: MenuItem[]; onClose: () => void; top?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
+  // Kept inside the window, again whenever its size changes (a list that
+  // fills in after it opens).
   useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({ left: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) });
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      // Layout size, not the on-screen box: the open animation scales it.
+      const left = Math.max(4, Math.min(x, window.innerWidth - el.offsetWidth - 4));
+      const top = Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 4));
+      setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [x, y]);
   useEffect(() => {
     const close = () => onClose();
@@ -68,7 +79,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     return () => { window.removeEventListener("mousedown", close); window.removeEventListener("blur", close); window.removeEventListener("resize", close); window.removeEventListener("keydown", key); };
   }, [onClose]);
   return (
-    <div ref={ref} className="menu" style={pos} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} className={`menu ${className ?? ""}`} style={pos} onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+      {top}
       <Items items={items} onClose={onClose} />
     </div>
   );

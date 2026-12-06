@@ -10,6 +10,7 @@ pub mod client_ctl;
 pub mod crypto;
 pub mod dpapi;
 pub mod events;
+pub mod file_owner;
 pub mod fonts;
 pub mod gpu;
 pub mod harden;

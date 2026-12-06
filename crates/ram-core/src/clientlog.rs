@@ -357,6 +357,29 @@ pub fn log_start_time(name: &str) -> Option<i64> {
     })
 }
 
+/// The ids of the threads that wrote the lines of a log head, first seen
+/// first, each once. A line starts `2026-12-06T04:55:31.011Z,0.011749,5d50,6,`:
+/// time, seconds since start, thread id in hex, level. At most `max`.
+pub fn thread_ids(head: &str, max: usize) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    for line in head.lines() {
+        if out.len() >= max {
+            break;
+        }
+        let mut f = line.splitn(4, ',');
+        let (Some(ts), Some(_), Some(tid)) = (f.next(), f.next(), f.next()) else { continue };
+        if !(ts.len() >= 20 && ts.as_bytes().get(10) == Some(&b'T') && ts.ends_with('Z')) {
+            continue;
+        }
+        if let Ok(id) = u32::from_str_radix(tid.trim(), 16) {
+            if id != 0 && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
 /// Whether the head of a log names this browser tracker id (the id must not
 /// continue with another digit).
 pub fn tracker_in_head(head: &str, browser_tracker_id: &str) -> bool {
@@ -584,6 +607,19 @@ fn utc_to_unix(y: i64, m: i64, d: i64, hh: i64, mm: i64, ss: i64) -> Option<i64>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thread_ids_come_from_the_third_field() {
+        let head = concat!(
+            "[FLog::Output] banner line, no fields\n",
+            "2026-12-06T04:55:31.011Z,0.011749,5d50,6,Info [FLog::Output] a\n",
+            "2026-12-06T04:55:31.020Z,0.020000,5d50,6,Info [FLog::Output] b\n",
+            "2026-12-06T04:55:31.030Z,0.030000,1a2c,6,Warning [FLog::Output] c\n",
+            "not,a,log,line\n",
+        );
+        assert_eq!(thread_ids(head, 10), vec![0x5d50, 0x1a2c]);
+        assert_eq!(thread_ids(head, 1), vec![0x5d50]);
+    }
     use std::io::Write;
 
     /// Builds a log line in the client's format.

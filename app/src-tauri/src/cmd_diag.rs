@@ -235,12 +235,73 @@ fn is_dump(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("dmp"))
 }
 
-/// The `_Player_` log a client started at `start` wrote: nearest start time
-/// in the file name within `skew` seconds, not already bound to another
-/// client, preferring one whose head names one of `trackers`.
-fn find_log(dir: &Path, start: i64, skew: i64, taken: &[PathBuf], trackers: &[String]) -> Option<(PathBuf, Option<String>)> {
-    let mut candidates: Vec<(i64, PathBuf)> = std::fs::read_dir(dir)
-        .ok()?
+/// Whether the log at `path` is the one client `pid` writes. Windows is
+/// asked who has the file open (only Roblox clients, `clients`, count, so
+/// RAM reading it changes nothing); Roblox does not keep its log open, so
+/// usually that says nothing and the log's first line decides: it was
+/// written by the client's main thread, which runs as long as the client
+/// does, and Windows knows which process a running thread belongs to.
+/// (Later threads in the log end early and their ids are reused, so they
+/// prove nothing.) A log whose main thread belongs to another program,
+/// such as Roblox's crash handler, which writes `_Player_` logs too, is no
+/// client's. None when Windows cannot tell.
+fn log_is_from(path: &Path, pid: u32, clients: &[u32], threads: &HashMap<u32, u32>) -> Option<bool> {
+    if let Some(h) = ram_win::file_owner::holders(path) {
+        let writers: Vec<u32> = h.into_iter().filter(|p| clients.contains(p)).collect();
+        if !writers.is_empty() {
+            return Some(writers.contains(&pid));
+        }
+    }
+    let head = clientlog::read_head(path, 64 * 1024).ok()?;
+    let main_thread = clientlog::thread_ids(&head, 1).into_iter().next()?;
+    let owner = threads.get(&main_thread)?;
+    Some(*owner == pid)
+}
+
+/// The head of `path` names one of `trackers`: that launch's tracker.
+fn tracker_of(path: &Path, trackers: &[String]) -> Option<String> {
+    if trackers.is_empty() {
+        return None;
+    }
+    let head = clientlog::read_head(path, 256 * 1024).ok()?;
+    trackers.iter().find(|t| clientlog::tracker_in_head(&head, t)).cloned()
+}
+
+/// The `_Player_` log client `pid`, started at `start`, writes: among the
+/// logs whose name is within `skew` seconds and not already bound to
+/// another client, the one Windows says is this client's. Only when Windows
+/// cannot tell for any of them, the old guess: a log naming one of
+/// `trackers`, else the nearest in time, never one that began before the
+/// client did (a log is created after its process, so an earlier one is
+/// the client before it, started moments earlier).
+#[allow(clippy::too_many_arguments)]
+fn find_log(dir: &Path, pid: u32, start: i64, skew: i64, taken: &[PathBuf], trackers: &[String], clients: &[u32], threads: &HashMap<u32, u32>) -> Option<(PathBuf, Option<String>)> {
+    let candidates = log_candidates(dir, start, skew, taken);
+    let mut unsure: Vec<PathBuf> = Vec::new();
+    for (_, p) in &candidates {
+        match log_is_from(p, pid, clients, threads) {
+            Some(true) => return Some((p.clone(), tracker_of(p, trackers))),
+            Some(false) => {}
+            None => unsure.push(p.clone()),
+        }
+    }
+    let unsure: Vec<PathBuf> = unsure
+        .into_iter()
+        .filter(|p| p.file_name().and_then(|n| clientlog::log_start_time(&n.to_string_lossy())).is_some_and(|t| t >= start - 1))
+        .collect();
+    for p in &unsure {
+        if let Some(t) = tracker_of(p, trackers) {
+            return Some((p.clone(), Some(t)));
+        }
+    }
+    unsure.into_iter().next().map(|p| (p, None))
+}
+
+/// `_Player_` logs whose name is within `skew` seconds of `start`, nearest
+/// first, leaving out those already bound.
+fn log_candidates(dir: &Path, start: i64, skew: i64, taken: &[PathBuf]) -> Vec<(i64, PathBuf)> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut candidates: Vec<(i64, PathBuf)> = rd
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().to_string();
@@ -253,16 +314,7 @@ fn find_log(dir: &Path, start: i64, skew: i64, taken: &[PathBuf], trackers: &[St
         })
         .collect();
     candidates.sort();
-    if !trackers.is_empty() {
-        for (_, p) in &candidates {
-            if let Ok(head) = clientlog::read_head(p, 256 * 1024) {
-                if let Some(t) = trackers.iter().find(|t| clientlog::tracker_in_head(&head, t)) {
-                    return Some((p.clone(), Some(t.clone())));
-                }
-            }
-        }
-    }
-    candidates.into_iter().next().map(|(_, p)| (p, None))
+    candidates
 }
 
 /// Starts the watcher thread.
@@ -444,6 +496,10 @@ fn tick(app: &AppHandle) {
         let account = s.clients.link_for_process(p.key).map(|l| l.account);
         new_watch.push((p.key, started, account));
     }
+    // Which client owns each log is asked of Windows (see `log_is_from`).
+    let client_pids: Vec<u32> = snapshot.iter().map(|p| p.key.pid).collect();
+    let unbound = !new_watch.is_empty() || s.diag.watched.values().any(|w| w.tail.is_none());
+    let threads: HashMap<u32, u32> = if unbound { ram_win::file_owner::thread_owners() } else { HashMap::new() };
     for (key, started, account) in new_watch {
         let taken: Vec<PathBuf> = s.diag.watched.values().filter_map(|w| w.tail.as_ref().map(|t| t.path.clone())).collect();
         let trackers: Vec<String> = s.diag.launches.iter().map(|l| l.browser_tracker_id.clone()).collect();
@@ -451,7 +507,7 @@ fn tick(app: &AppHandle) {
         let mut btid = None;
         let mut account = account;
         if let Some(dir) = &logs {
-            if let Some((path, tracker)) = find_log(dir, started, 6, &taken, &trackers) {
+            if let Some((path, tracker)) = find_log(dir, key.pid, started, 6, &taken, &trackers, &client_pids, &threads) {
                 if let Some(tr) = &tracker {
                     if let Some(pos) = s.diag.launches.iter().position(|l| &l.browser_tracker_id == tr) {
                         let l = s.diag.launches.remove(pos);
@@ -492,7 +548,7 @@ fn tick(app: &AppHandle) {
         }
         if w.tail.is_none() && alive.contains(key) {
             if let Some(dir) = &logs {
-                if let Some((path, tracker)) = find_log(dir, w.started, 10, &taken, &trackers) {
+                if let Some((path, tracker)) = find_log(dir, key.pid, w.started, 10, &taken, &trackers, &client_pids, &threads) {
                     w.browser_tracker_id = tracker;
                     w.tail = Some(Tail::new(path));
                 }
@@ -513,9 +569,11 @@ fn tick(app: &AppHandle) {
                     }
                 }
             }
-            if w.account.is_none() {
-                if let Some(uid) = w.facts.user_id {
-                    if let Some((_, id)) = by_user.iter().find(|(u, _)| *u == uid) {
+            // The user id in the client's own log is the last word: it also
+            // corrects a client tied to the wrong account by launch timing.
+            if let Some(uid) = w.facts.user_id {
+                if let Some((_, id)) = by_user.iter().find(|(u, _)| *u == uid) {
+                    if w.account != Some(*id) {
                         w.account = Some(*id);
                         assign.push((*key, *id));
                     }
@@ -524,6 +582,8 @@ fn tick(app: &AppHandle) {
         }
     }
     for (key, id) in assign {
+        // An account it was wrongly tied to is let go first.
+        s.clients.unassign(key);
         s.clients.assign(key, id);
         seen_running.push(id);
         s.log.info(&format!("client {} belongs to account {id} (from its log)", key.pid));
@@ -542,9 +602,9 @@ fn tick(app: &AppHandle) {
     let mut late = Vec::new();
     for key in &keys {
         if let Some(w) = s.diag.watched.get(key) {
-            if w.account.is_none() {
-                if let Some(b) = &w.browser_tracker_id {
-                    if let Some((acc, _)) = pending.iter().find(|(_, t)| t == b) {
+            if let Some(b) = &w.browser_tracker_id {
+                if let Some((acc, _)) = pending.iter().find(|(_, t)| t == b) {
+                    if w.account != Some(*acc) {
                         late.push((*key, *acc, b.clone()));
                     }
                 }
@@ -556,8 +616,10 @@ fn tick(app: &AppHandle) {
             w.account = Some(acc);
         }
         s.diag.launches.retain(|l| l.browser_tracker_id != b);
+        s.clients.unassign(key);
         s.clients.assign(key, acc);
         seen_running.push(acc);
+        s.log.info(&format!("client {} belongs to account {acc} (its log names that launch)", key.pid));
     }
 
     // ---- limits for alt clients (never Main, Full quality or unknown) ------
@@ -927,6 +989,66 @@ pub fn clients_minimize_all(state: State<'_, Shared>, minimize: bool) -> Result<
     Ok(n)
 }
 
+/// One open Roblox client, for the status bar's Clients menu.
+#[derive(serde::Serialize)]
+pub struct RunningClient {
+    pub pid: u32,
+    /// The account it is tied to; None for a client RAM cannot tie to one
+    /// (started outside RAM, or still starting).
+    pub account: Option<AccountId>,
+    /// Unix seconds.
+    pub started: i64,
+    /// The game it joined, or empty before it has joined one.
+    pub game: String,
+    pub in_game: bool,
+    /// Memory in use (working set), in MB.
+    pub memory_mb: u64,
+    pub minimized: bool,
+}
+
+/// Every open Roblox client, oldest first.
+#[tauri::command(async)]
+pub fn clients_running(state: State<'_, Shared>) -> Result<Vec<RunningClient>, String> {
+    let mut out: Vec<RunningClient> = {
+        let s = lock(&state)?;
+        let procs = s.procs.list_clients().map_err(|e| e.to_string())?;
+        procs
+            .into_iter()
+            .map(|p| {
+                let w = s.diag.watched.get(&p.key);
+                // FILETIME (100 ns since 1601) to Unix seconds.
+                let created = (p.key.start_time / 10_000_000) as i64 - 11_644_473_600;
+                RunningClient {
+                    pid: p.key.pid,
+                    account: w.and_then(|w| w.account),
+                    started: w.map(|w| w.started).unwrap_or(created),
+                    game: w.and_then(|w| w.facts.place_id).map(|id| s.store.game_name(id)).unwrap_or_default(),
+                    in_game: w.is_some_and(|w| w.facts.in_game),
+                    memory_mb: s.procs.sample(p.key).map(|x| x.working_set / 1_048_576).unwrap_or(0),
+                    minimized: false,
+                }
+            })
+            .collect()
+    };
+    // Window lookups walk every window on the desktop: done without the lock.
+    for c in &mut out {
+        c.minimized = ram_win::client_ctl::is_minimized(c.pid);
+    }
+    out.sort_by_key(|c| c.started);
+    Ok(out)
+}
+
+/// Brings one client to the front (`show`), or minimizes it without taking
+/// the focus. Only for Roblox clients.
+#[tauri::command(async)]
+pub fn client_window(state: State<'_, Shared>, pid: u32, show: bool) -> Result<bool, String> {
+    let known = lock(&state)?.procs.list_clients().map_err(|e| e.to_string())?.iter().any(|p| p.key.pid == pid);
+    if !known {
+        return Err("That Roblox client is no longer open.".into());
+    }
+    if show { ram_win::client_ctl::show(pid) } else { ram_win::client_ctl::minimize(pid) }
+}
+
 /// Applies (kbps > 0) or removes (0) the bandwidth limit for Roblox
 /// clients. This is a Windows QoS policy, so Windows shows an
 /// administrator prompt; the policy lasts until it is removed here or the
@@ -1159,5 +1281,64 @@ mod rejoin_tests {
 
         let place = last(LaunchTarget::Place { place_id: 7 }, None);
         assert_eq!(place.for_attempt(true).0, LaunchTarget::Place { place_id: 7 });
+    }
+}
+
+#[cfg(test)]
+mod log_owner_tests {
+    use super::*;
+
+    /// A thread of another running process, standing in for the client
+    /// that started just before: its id and its process.
+    fn someone_elses_thread(threads: &HashMap<u32, u32>) -> (u32, u32) {
+        let me = std::process::id();
+        threads.iter().map(|(t, p)| (*t, *p)).find(|(_, p)| *p != me && *p > 4).expect("another process")
+    }
+
+    fn line(tid: u32, text: &str) -> String {
+        format!("2026-12-06T04:55:27.508Z,0.001000,{tid:x},6,Info [FLog::Output] {text}\n")
+    }
+
+    #[test]
+    fn a_nearer_log_written_by_another_client_is_not_taken() {
+        let dir = std::env::temp_dir().join(format!("ram-log-owner-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let threads = ram_win::file_owner::thread_owners();
+        let (other_tid, other_pid) = someone_elses_thread(&threads);
+        let me = std::process::id();
+        let my_tid = threads.iter().find(|(_, p)| **p == me).map(|(t, _)| *t).expect("a thread of this process");
+        // The client before this one: its log was created 3 s after it
+        // started, which is right when this one started.
+        let theirs = dir.join("0.749.0_20261206T045528Z_Player_AAAAA_last.log");
+        std::fs::write(&theirs, line(other_tid, "BrowserTrackerId=111 starting")).unwrap();
+        // This client's own log, a little later.
+        let mine = dir.join("0.749.0_20261206T045531Z_Player_BBBBB_last.log");
+        std::fs::write(&mine, line(my_tid, "BrowserTrackerId=222 starting")).unwrap();
+        let start = clientlog::log_start_time("20261206T045528Z").unwrap();
+        let trackers = vec!["111".to_string(), "222".to_string()];
+        let got = find_log(&dir, me, start, 6, &[], &trackers, &[me, other_pid], &threads);
+        assert_eq!(got, Some((mine.clone(), Some("222".to_string()))));
+        // And the other client gets its own.
+        let got = find_log(&dir, other_pid, start, 6, &[], &trackers, &[me, other_pid], &threads);
+        assert_eq!(got, Some((theirs.clone(), Some("111".to_string()))));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_log_from_before_the_client_started_is_not_guessed() {
+        // Nothing Windows can check (no thread is known): the guess still
+        // never takes a log that began before the client did.
+        let dir = std::env::temp_dir().join(format!("ram-log-guess-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let before = dir.join("0.749.0_20261206T045527Z_Player_AAAAA_last.log");
+        std::fs::write(&before, "no thread ids here\n").unwrap();
+        let after = dir.join("0.749.0_20261206T045531Z_Player_BBBBB_last.log");
+        std::fs::write(&after, "no thread ids here\n").unwrap();
+        let start = clientlog::log_start_time("20261206T045529Z").unwrap();
+        let got = find_log(&dir, 42, start, 6, &[], &[], &[42], &HashMap::new());
+        assert_eq!(got, Some((after.clone(), None)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

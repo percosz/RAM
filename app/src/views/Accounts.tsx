@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Plus, Download, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
 import { api, ago, signInLabel, type Account, type Game } from "../api";
-import { Avatar, Btn, Field, Modal, StatusBadge, Toggle, tone } from "../components";
+import { Avatar, Btn, Field, Modal, Toggle, tone } from "../components";
 import { ContextMenu, type MenuItem } from "../menu";
 import { maskName, useApp } from "../store";
 import { Splitter } from "../splitter";
@@ -63,13 +63,24 @@ function keep(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not remembered */ }
 }
 
+/** A small sign-in mark for the row: Valid, Invalid, or what Roblox wants. */
+function SignInMark({ a }: { a: Account }) {
+  if (a.checking) return <span className="mark muted" title="Checking the sign-in now"><i />Checking</span>;
+  const t = tone(a.sign_in.state);
+  const label = a.sign_in.state === "Verified" ? "Valid" : a.sign_in.state === "SignedOut" ? "Invalid" : signInLabel(a.sign_in.state);
+  const title = a.sign_in.state === "Verified"
+    ? `Signed in: the stored cookie works.${a.sign_in.last_check ? ` Checked ${ago(a.sign_in.last_check)}.` : ""}`
+    : a.sign_in.detail || label;
+  return <span className={`mark ${t}`} title={title}><i />{label}</span>;
+}
+
 /** The row's last column: who is on the account right now, else when it was last online. */
 function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good"; title: string } {
   const p = a.presence;
-  if (a.client === "Running") return { text: "in game", cls: "accent", title: "In a game on this PC, in a client RAM is tracking." };
+  if (a.client === "Running") return { text: "in game", cls: "good", title: "In a game on this PC, in a client RAM is tracking." };
   if (p?.kind === "InGame") return { text: "in game", cls: "warn", title: `In a game right now${p.location ? ` (${p.location})` : ""}, but not in a client RAM is tracking: another device, or started outside RAM.` };
   if (p?.kind === "InStudio") return { text: "studio", cls: "warn", title: "In Roblox Studio right now." };
-  if (p?.kind === "Online" || p?.kind === "Invisible") return { text: "online", cls: "good", title: "Online on the website or in the app right now, not in a game." };
+  if (p?.kind === "Online" || p?.kind === "Invisible") return { text: "online", cls: "accent", title: "Online on the website or in the app right now, not in a game." };
   const when = a.last_online ?? a.last_used;
   return {
     text: ago(when), cls: "",
@@ -472,8 +483,7 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
                       <div className="name ellipsis">{nameOf(a.username)}{a.is_main && <span className="main-tag">MAIN</span>}{a.favorite && <Star style={{ width: 12, height: 12, marginLeft: 6, color: "var(--warn)", verticalAlign: "-1px" }} />}{a.full_quality && !a.is_main && <Gauge style={{ width: 12, height: 12, marginLeft: 6, color: "var(--muted)", verticalAlign: "-1px" }} />}</div>
                       <div className={`sub ellipsis ${ls?.state === "Failed" ? "bad" : ""}`} title={sub}>{sub}</div>
                     </div>
-                    <div>{a.checking || a.sign_in.state !== "Verified" ? <StatusBadge a={a} /> : null}</div>
-                    <div className="right">{a.robux != null ? <span>R$ {hide ? "•••" : a.robux.toLocaleString()}</span> : a.has_cookie ? <span title="Cookie stored"><KeyRound style={{ width: 13, height: 13 }} /></span> : ""}</div>
+                    <div><SignInMark a={a} /></div>
                     <div className="right" title={seen(a).title}>{seen(a).cls ? <span className={seen(a).cls}>{seen(a).text}</span> : seen(a).text}</div>
                   </div>
                 );
@@ -560,7 +570,7 @@ function Details({ a, onOpenBrowser, onCheck, onClose }: { a: Account; onOpenBro
         {a.client === "Running" ? <span className="badge good" title={seen(a).title}>In game here</span>
           : a.presence?.kind === "InGame" ? <span className="badge warn" title={seen(a).title}>In game elsewhere{a.presence.location ? ` · ${a.presence.location}` : ""}</span>
           : a.presence?.kind === "InStudio" ? <span className="badge warn" title={seen(a).title}>In Studio</span>
-          : a.presence?.kind === "Online" || a.presence?.kind === "Invisible" ? <span className="badge good" title={seen(a).title}>Online</span>
+          : a.presence?.kind === "Online" || a.presence?.kind === "Invisible" ? <span className="badge accent" title={seen(a).title}>Online</span>
           : (a.last_online ?? a.last_used) ? <span className="badge muted" title={seen(a).title}>last online {seen(a).text}</span> : null}
         {!a.has_cookie ? <span className="badge muted">no cookie</span>
           : a.has_password ? <span className="badge muted" title="Signed in with username and password. The password is saved in the vault, so both it and the cookie can be copied (right-click → Copy)."><KeyRound style={{ width: 11, height: 11 }} />login + password</span>

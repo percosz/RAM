@@ -40,9 +40,10 @@ auto-updater verifies every update against RAM's own release signature.
 ## What it does
 
 - **Accounts.** A searchable, groupable list with Roblox headshots, the
-  username first and your alias and description underneath, a Valid/Invalid
-  badge, Robux and Premium. Each row shows whether the account is in a game
-  right now (here or on another device), online, or when it was last seen
+  username first and your alias and description underneath, and a small
+  Valid/Invalid mark; Robux and Premium are in the details pane. Each row
+  shows whether the account is in a game right now (green here, yellow on
+  another device), online, or when it was last seen
   online, checked with Roblox every 45 seconds (adjustable); launching an account that is
   already playing asks first. The sidebar and details pane can be resized by
   dragging their dividers. Tick boxes on rows and group headers pick any set
@@ -322,8 +323,9 @@ overwritten, set them once in your own client; RAM keeps them from then on.
 
 **How many accounts can I run?**
 As many as your memory allows: roughly free RAM plus page file divided by
-3.5 GB. The status bar's **Clients** menu minimizes, tiles or closes them all
-at once.
+3.5 GB. The status bar's **Clients** menu lists every open client with its
+game and memory, shows or minimizes any one of them, and minimizes, tiles or
+closes them all at once.
 
 **Does RAM need administrator rights?**
 No. Only the optional bandwidth limit asks for administrator approval,

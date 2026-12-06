@@ -61,13 +61,42 @@
 .check input:focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
 .toolbar .check.all { margin-right: -2px; }
 
-.acct { display: grid; grid-template-columns: 24px var(--avatar) minmax(0, 1fr) auto 84px 60px; column-gap: 10px; align-items: center; height: var(--row-h); padding: 0 6px 0 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); cursor: default; }
+.acct { display: grid; grid-template-columns: 24px var(--avatar) minmax(0, 1fr) auto 64px; column-gap: 10px; align-items: center; height: var(--row-h); padding: 0 6px 0 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); cursor: default; }
 @container (max-width: 520px) {
-  .acct { grid-template-columns: 24px var(--avatar) minmax(0, 1fr) auto 84px; }
+  .acct { grid-template-columns: 24px var(--avatar) minmax(0, 1fr) auto; }
   .acct .right:nth-last-child(1) { display: none; }
 }
 .acct > div:nth-child(4) { justify-self: start; }
 .acct:hover { background: var(--hover); }
+/* The row's sign-in mark: a dot and one word, smaller than a badge. */
+.mark { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.mark i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mark.good { color: var(--good); }
+.mark.bad { color: var(--bad); }
+.mark.warn { color: var(--warn); }
+
+/* Status bar → Clients: the open clients above the actions. */
+.sb-count { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; margin-left: 5px; border-radius: 999px; background: var(--good-wash); color: var(--good); font-size: 10.5px; font-weight: 700; }
+.menu.clients-menu { width: 330px; max-width: calc(100vw - 8px); }
+.clients-list { cursor: default; }
+.clients-list .cl-head { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px 3px; }
+.clients-list .cl-head b { font-size: 11.5px; }
+.clients-list .cl-count { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+.clients-list .cl-empty { padding: 2px 8px 6px; font-size: 11.5px; color: var(--muted); }
+/* One line per client: avatar, name, game, time open, memory, button. */
+.clients-list .cl-rows { max-height: 300px; overflow-y: auto; }
+.clients-list .cl-row { display: grid; grid-template-columns: 18px minmax(0, 1.25fr) minmax(0, 1fr) 40px 46px 22px; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 8px; border-radius: var(--radius-sm); font-size: 11px; }
+.clients-list .cl-row:hover { background: var(--hover); }
+.clients-list .cl-row .avatar { width: 18px; height: 18px; font-size: 8px; }
+.clients-list .cl-name { font-weight: 600; font-size: 11.5px; }
+.clients-list .cl-row.min .cl-name { color: var(--muted); }
+.clients-list .cl-name .main-tag { font-size: 9px; color: var(--accent); font-weight: 700; letter-spacing: .05em; margin-left: 4px; }
+.clients-list .cl-game { color: var(--muted); }
+.clients-list .cl-game.good { color: var(--good); }
+.clients-list .cl-num { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clients-list .cl-btn { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border-radius: var(--radius-sm); border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
+.clients-list .cl-btn:hover { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.clients-list .cl-btn svg { width: 12px; height: 12px; }
 .acct.selected { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
 .acct .name { font-weight: 600; font-size: var(--name-size); line-height: 1.25; }
 .acct .sub { font-size: 12px; color: var(--muted); line-height: 1.25; margin-top: 1px; }

@@ -4,6 +4,18 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## 1.2.0 (2026-12-06)
+
+### Changed
+- **Active clients in the Clients menu** (status bar). Every open Roblox client is listed by account, with the game it is in, how long it has been open and its memory, and a **Show** or **Minimize** button for that one client. The Clients button shows how many are open.
+- **In game on this PC is green** in the account list (and its avatar dot); online on the website is now the accent colour, in game elsewhere stays yellow.
+- **A small Valid / Invalid mark on every account** again, instead of a badge only on accounts that need signing in.
+- **Robux left the account list**; it is in the account's details pane.
+
+### Fixed
+- **Clients tied to the wrong account.** When several accounts launched a few seconds apart, the first client could show as nobody and each later one as the account before it. RAM matched a client to a Roblox log by time, and a log is created a few seconds after its client starts. RAM now asks Windows which client's thread wrote each log, so a client only ever gets its own, and the user id in that log corrects a client tied to the wrong account.
+- **Open Browser works again.** Since 1.0 the browser window stayed on a blank tab and RAM gave up after 15 seconds: the protection that keeps other programs out of RAM's memory also stopped RAM from setting up its own connection to the browser. RAM now talks to the browser without needing that. Blank windows left over from earlier tries can be closed.
+
 ## 1.1.0 (2026-12-05)
 
 ### Changed

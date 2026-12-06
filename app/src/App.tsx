@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Users, Settings as SettingsIcon, Stethoscope, ArrowDownToLine, ShieldCheck, ChevronUp, Minimize2, Maximize2, LayoutGrid, XCircle } from "lucide-react";
 import { ContextMenu, type MenuItem } from "./menu";
 import { ConfirmDialog } from "./dialogs";
-import { api } from "./api";
-import { AppProvider, useApp } from "./store";
-import { Toasts } from "./components";
+import { api, type RunningClient } from "./api";
+import { AppProvider, maskName, useApp } from "./store";
+import { Avatar, Toasts } from "./components";
 import { AccountsView } from "./views/Accounts";
 import { SETTINGS_TABS, SettingsView, type SettingsTab } from "./views/Settings";
 import { DiagnosticsView } from "./views/Diagnostics";
@@ -97,6 +97,47 @@ function Shell() {
   // The status bar's Clients menu: everything that acts on all clients.
   const [clientsMenu, setClientsMenu] = useState<null | { x: number; y: number }>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  // Open clients, read while the Clients menu is open.
+  const [clients, setClients] = useState<RunningClient[] | null>(null);
+  const readClients = useCallback(() => { api.clientsRunning().then(setClients).catch(() => setClients([])); }, []);
+  useEffect(() => {
+    if (!clientsMenu) { setClients(null); return; }
+    readClients();
+    const t = window.setInterval(readClients, 2000);
+    return () => window.clearInterval(t);
+  }, [clientsMenu, readClients]);
+  const clientWindow = async (pid: number, show: boolean) => {
+    try { await api.clientWindow(pid, show); } catch (e) { toast(String(e), "bad"); }
+    window.setTimeout(readClients, 350);
+  };
+  const clientList = clients && (
+    <div className="clients-list" onClick={(e) => e.stopPropagation()}>
+      <div className="cl-head"><b>Active clients</b><span className="cl-count">{clients.length} open</span></div>
+      {clients.length === 0 && <div className="cl-empty">No Roblox clients are open.</div>}
+      <div className="cl-rows">{clients.map((c) => {
+        const a = c.account != null ? accounts.find((x) => x.id === c.account) : undefined;
+        const hide = !!snap?.settings.hide_usernames;
+        const name = a ? maskName(a.username, hide) : "Not tied to an account";
+        const up = Math.max(0, Math.floor(Date.now() / 1000) - c.started);
+        const upText = up < 3600 ? `${Math.max(1, Math.floor(up / 60))}m` : `${Math.floor(up / 3600)}h ${Math.floor((up % 3600) / 60)}m`;
+        const where = c.in_game ? (c.game || "In a game") : c.game ? `Joining ${c.game}` : "Starting";
+        const mem = c.memory_mb >= 1024 ? `${(c.memory_mb / 1024).toFixed(1)} GB` : `${c.memory_mb} MB`;
+        return (
+          <div key={c.pid} className={`cl-row ${c.minimized ? "min" : ""}`} title={`${name} · ${where} · open ${upText} · ${mem}${c.minimized ? " · minimized" : ""} · process ${c.pid}`}>
+            <Avatar name={a && !hide ? a.username : "?"} seed={a?.id ?? c.pid} src={a && !hide ? a.avatar_url : null} />
+            <span className="cl-name ellipsis">{name}{a?.is_main && <span className="main-tag">MAIN</span>}</span>
+            <span className={`cl-game ellipsis ${c.in_game ? "good" : ""}`}>{where}</span>
+            <span className="cl-num">{upText}</span>
+            <span className="cl-num">{mem}</span>
+            {c.minimized
+              ? <button type="button" className="cl-btn" title={`Show ${name}: bring its client to the front`} onClick={() => void clientWindow(c.pid, true)}><Maximize2 /></button>
+              : <button type="button" className="cl-btn" title={`Minimize ${name}'s client (never takes the focus)`} onClick={() => void clientWindow(c.pid, false)}><Minimize2 /></button>}
+          </div>
+        );
+      })}</div>
+      <div className="menu-sep" />
+    </div>
+  );
   const clientItems: MenuItem[] = [
     { label: "Minimize all", icon: <Minimize2 />, hint: "never takes focus", onClick: () => void allClients(true) },
     { label: "Restore all", icon: <Maximize2 />, onClick: () => void allClients(false) },
@@ -152,13 +193,13 @@ function Shell() {
         <span><b className="good">{valid}</b> valid</span>
         <span><b className="good">{running}</b> in game</span>
         <span className="sb-actions" data-tour="clients-bar">
-          <button className="sb-btn" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setClientsMenu({ x: r.left, y: r.top - 6 }); }} title="Minimize, restore, tile or close the Roblox clients">Clients <ChevronUp /></button>
+          <button className="sb-btn" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setClientsMenu({ x: r.left, y: r.top - 6 }); }} title="Every open Roblox client: show or minimize one, or all at once, tile or close them">Clients{running > 0 && <span className="sb-count">{running}</span>} <ChevronUp /></button>
         </span>
         {snap?.settings.streamer_mode && <span className="accent" title="Streamer mode is on: this window is left out of recordings, streams and screenshots. Turn it off in Settings.">Hidden from capture</span>}
         {snap?.startup_note && <span className="warn ellipsis" title={snap.startup_note}>{snap.startup_note}</span>}
         {invalid > 0 && <span className="bad">{invalid} need signing in again</span>}
       </footer>
-      {clientsMenu && <ContextMenu x={clientsMenu.x} y={clientsMenu.y} items={clientItems} onClose={() => setClientsMenu(null)} />}
+      {clientsMenu && <ContextMenu x={clientsMenu.x} y={clientsMenu.y} items={clientItems} top={clientList} className="clients-menu" onClose={() => setClientsMenu(null)} />}
       {confirmClose && <ConfirmDialog title="Close all alts" text="Every Roblox client RAM launched is asked to close, except Main's. They are not rejoined." danger yes="Close them" onYes={async () => { try { const n = await api.clientsCloseAlts(); toast(n ? `Asked ${n} client${n === 1 ? "" : "s"} to close.` : "No alt clients are open."); } catch (e) { toast(String(e), "bad"); } }} onClose={() => setConfirmClose(false)} />}
       <Toasts items={toasts} dismiss={dismissToast} />
       {unlock && <VaultUnlockDialog onClose={() => { setUnlock(false); void refresh(); }} />}

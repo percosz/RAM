@@ -43,11 +43,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic,
-    IsWindow, IsWindowVisible, IsZoomed, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     ShowWindowAsync, GWL_STYLE, GW_OWNER, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWMINNOACTIVE,
-    SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
+    SW_RESTORE, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
     WS_SYSMENU, WS_THICKFRAME,
 };
 
@@ -185,6 +185,20 @@ pub fn restore(pid: u32) -> Result<bool, String> {
     } else {
         Err(last_error("Could not restore the client"))
     }
+}
+
+/// Brings the client's window to the front, restoring it first when it is
+/// minimized. Meant for a click in RAM: Windows lets the window in front
+/// hand the focus on. `Ok(false)` when the process has no window.
+pub fn show(pid: u32) -> Result<bool, String> {
+    let Some(hwnd) = find_main_window(pid) else {
+        return Ok(false);
+    };
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        let _ = unsafe { ShowWindow(hwnd, SW_RESTORE) };
+    }
+    let _ = unsafe { SetForegroundWindow(hwnd) };
+    Ok(true)
 }
 
 /// Whether the main window of the process is minimised; false without one.

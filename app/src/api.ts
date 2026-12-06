@@ -237,6 +237,10 @@ export const api = {
   setLimits: (limits: LimitSettings) => invoke<LimitSettings>("set_limits", { limits }),
   applyBandwidth: (kbps: number) => invoke<LimitSettings>("apply_bandwidth", { kbps }),
   clientsMinimizeAll: (minimize: boolean) => invoke<number>("clients_minimize_all", { minimize }),
+  /** Every open Roblox client, oldest first. */
+  clientsRunning: () => invoke<RunningClient[]>("clients_running"),
+  /** Bring one client to the front (show), or minimize it. */
+  clientWindow: (pid: number, show: boolean) => invoke<boolean>("client_window", { pid, show }),
   clientsTile: () => invoke<number>("clients_tile"),
   clientsClose: (ids: number[]) => invoke<number>("clients_close", { ids }),
   clientsCloseAlts: () => invoke<number>("clients_close_alts"),
@@ -327,6 +331,18 @@ export const api = {
   onCrashesChanged: (cb: (n: number) => void): Promise<UnlistenFn> => listen<number>("crashes-changed", (e) => cb(e.payload)),
   onUpdateProgress: (cb: (p: UpdateProgress) => void): Promise<UnlistenFn> => listen<UpdateProgress>("update-progress", (e) => cb(e.payload)),
 };
+
+/** One open Roblox client (status bar → Clients). */
+export interface RunningClient {
+  pid: number;
+  account: number | null;
+  /** Unix seconds. */
+  started: number;
+  game: string;
+  in_game: boolean;
+  memory_mb: number;
+  minimized: boolean;
+}
 
 /** Human label for how a client ended. */
 export function endKindLabel(k: EndKind): string {

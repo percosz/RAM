@@ -83,6 +83,8 @@ pub fn run() {
             cmd_io::import_apply,
             cmd_io::export_accounts,
             cmd_diag::clients_minimize_all,
+            cmd_diag::clients_running,
+            cmd_diag::client_window,
             cmd_diag::clients_tile,
             cmd_diag::clients_close,
             cmd_diag::clients_close_alts,
