@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Plus, Download, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
-import { api, ago, signInLabel, type Account, type Game } from "../api";
+import { api, ago, signInLabel, type Account, type FollowPlan, type Game } from "../api";
 import { Avatar, Btn, Field, Modal, Toggle, tone } from "../components";
 import { ContextMenu, type MenuItem } from "../menu";
 import { maskName, useApp } from "../store";
@@ -91,6 +91,9 @@ function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good";
 }
 
 interface DragState { ids: number[]; startX: number; startY: number; active: boolean; over: number | null; after: boolean; }
+
+/** Letters typed in the Username box before an account name is suggested. */
+const FOLLOW_HINT_AFTER = 3;
 
 export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
   const { snap, accounts, selected, setSelected, toast, refresh, launchStatus, queue, nameOf, saveSettings } = useApp();
@@ -210,12 +213,49 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
     const job = jobId.trim() || null;
     await guarded(ids, async (list) => { try { await api.launch(list, pid, job); } catch (e) { toast(String(e), "bad"); } });
   };
+  // Follow asks Roblox first (as each selected account) whether the user is
+  // in a game that account may join, so Roblox never opens just to say the
+  // user has left.
   const doFollow = async () => {
+    if (asking) return;
     if (!selected.length) { toast("Select an account to launch.", "warn"); return; }
     if (!follow.trim()) { toast("Enter a username to follow.", "warn"); return; }
     if (needCookieVault()) return;
-    const who = follow;
-    await guarded(selected, async (list) => { try { await api.follow(list, who); } catch (e) { toast(String(e), "bad"); } });
+    setAsking(true);
+    let plan: FollowPlan;
+    try { plan = await api.followCheck(selected, follow); }
+    catch (e) { toast(String(e), "bad"); return; }
+    finally { setAsking(false); }
+    if (plan.skipped.length) {
+      const names = plan.skipped.map((id) => accounts.find((a) => a.id === id)).filter(Boolean).map((a) => nameOf(a!.username));
+      const list = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+      toast(`${nameOf(plan.name)}'s joins are off for ${list}, so ${plan.skipped.length === 1 ? "it was" : "they were"} not launched.`, "warn");
+    }
+    if (!plan.ok.length) return;
+    await guarded(plan.ok, async (list) => { try { await api.follow(list, plan.user_id, plan.name); } catch (e) { toast(String(e), "bad"); } });
+  };
+
+  // Tab completes the Username box with one of your own accounts: the rest
+  // of the name shows faintly after what you typed. Accounts in a game come
+  // first (only those can be followed). Off while names are hidden.
+  const [hintOff, setHintOff] = useState("");
+  const followHint = useMemo(() => {
+    const t = follow;
+    if (hide || t.length < FOLLOW_HINT_AFTER || t !== t.trim() || hintOff === t) return "";
+    const low = t.toLowerCase();
+    if (accounts.some((a) => a.username.toLowerCase() === low)) return "";
+    const playing = (a: Account) => a.client === "Running" || a.presence?.kind === "InGame";
+    const hit = accounts
+      .filter((a) => a.username.toLowerCase().startsWith(low))
+      .sort((x, y) => Number(selected.includes(x.id)) - Number(selected.includes(y.id)) || Number(playing(y)) - Number(playing(x)) || x.username.length - y.username.length || x.username.localeCompare(y.username))[0];
+    return hit ? hit.username : "";
+  }, [follow, accounts, hide, hintOff, selected]);
+  const followKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const el = e.currentTarget;
+    const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+    if (followHint && (e.key === "Tab" || (e.key === "ArrowRight" && atEnd))) { e.preventDefault(); setFollow(followHint); return; }
+    if (followHint && e.key === "Escape") { e.preventDefault(); setHintOff(follow); return; }
+    if (e.key === "Enter") void doFollow();
   };
   const openBrowser = async (id: number) => {
     try { const note = await api.openBrowser(id); if (note) toast(note); } catch (e) { toast(String(e), "bad"); }
@@ -510,8 +550,12 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
           <Btn kind="primary" onClick={() => join()} disabled={!selected.length || place.state === "unknown" || asking} title={selected.length ? `Launch ${selected.length} selected` : "Select accounts to launch"}><Play />Join Server</Btn>
         </div>
         <div className="lgroup">
-          <input className="input user" placeholder="Username" value={follow} onChange={(e) => setFollow(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doFollow()} />
-          <Btn onClick={doFollow} disabled={!selected.length || asking} title="Join the game this user is in"><UserPlus />Follow</Btn>
+          <span className="ac-wrap">
+            <input className="input user" placeholder="Username" value={follow} onChange={(e) => setFollow(e.target.value)} onKeyDown={followKey} onBlur={() => setHintOff("")} spellCheck={false} autoComplete="off"
+              title={followHint ? `Tab completes ${followHint}` : "A Roblox username. Tab completes one of your accounts."} />
+            {followHint && <span className="ac-ghost" aria-hidden><span className="ac-typed">{follow}</span>{followHint.slice(follow.length)}<kbd>Tab</kbd></span>}
+          </span>
+          <Btn onClick={doFollow} disabled={!selected.length || asking} title="Join the game this user is in. RAM checks first that they are in a game your accounts may join."><UserPlus />Follow</Btn>
         </div>
         {queue ? (
           <div className="lqueue" data-tour="queue">

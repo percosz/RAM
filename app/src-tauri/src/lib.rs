@@ -67,6 +67,7 @@ pub fn run() {
             cmd_launch::place_info,
             cmd_launch::launch,
             cmd_launch::follow,
+            cmd_launch::follow_check,
             cmd_add::add_by_cookie,
             cmd_add::add_many,
             cmd_add::signin_start,

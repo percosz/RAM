@@ -22,6 +22,12 @@ fn map_net(e: crate::platform::NetError) -> LaunchError {
 /// Resolves a username to a user id with the public lookup endpoint
 /// (`POST users.roblox.com/v1/usernames/users`). No cookie is needed.
 pub fn resolve_username(http: &dyn HttpApi, username: &str) -> Result<u64, LaunchError> {
+    find_user(http, username)?.map(|(id, _)| id).ok_or(LaunchError::Malformed)
+}
+
+/// Like [`resolve_username`], but tells "no such user" (`Ok(None)`) apart
+/// from a failed request, and gives the name as Roblox spells it.
+pub fn find_user(http: &dyn HttpApi, username: &str) -> Result<Option<(u64, String)>, LaunchError> {
     let body = serde_json::json!({ "usernames": [username.trim()], "excludeBannedUsers": false }).to_string();
     let resp = http
         .request(
@@ -35,12 +41,11 @@ pub fn resolve_username(http: &dyn HttpApi, username: &str) -> Result<u64, Launc
     match resp.status {
         200 => {
             let v: serde_json::Value = serde_json::from_slice(&resp.body).map_err(|_| LaunchError::Malformed)?;
-            v.get("data")
-                .and_then(|d| d.as_array())
-                .and_then(|a| a.first())
-                .and_then(|u| u.get("id"))
-                .and_then(|i| i.as_u64())
-                .ok_or(LaunchError::Malformed)
+            let list = v.get("data").and_then(|d| d.as_array()).ok_or(LaunchError::Malformed)?;
+            let Some(u) = list.first() else { return Ok(None) };
+            let id = u.get("id").and_then(|i| i.as_u64()).ok_or(LaunchError::Malformed)?;
+            let name = u.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).unwrap_or(username.trim());
+            Ok(Some((id, name.to_string())))
         }
         429 => Err(LaunchError::RateLimited { retry_after_secs: resp.retry_after }),
         status => Err(LaunchError::Service { status }),
@@ -180,6 +185,19 @@ mod tests {
         let http = FakeHttp::default();
         http.push(200, r#"{"data":[]}"#);
         assert_eq!(resolve_username(&http, "nobody"), Err(LaunchError::Malformed));
+    }
+
+    #[test]
+    fn find_user_tells_unknown_apart_and_spells_the_name() {
+        let http = FakeHttp::default();
+        http.push(200, r#"{"data":[]}"#);
+        assert_eq!(find_user(&http, "nobody"), Ok(None));
+        let http = FakeHttp::default();
+        http.push(200, r#"{"data":[{"requestedUsername":"bob","id":42,"name":"Bob"}]}"#);
+        assert_eq!(find_user(&http, "bob"), Ok(Some((42, "Bob".to_string()))));
+        let http = FakeHttp::default();
+        http.push(503, "");
+        assert_eq!(find_user(&http, "bob"), Err(LaunchError::Service { status: 503 }));
     }
 
     #[test]

@@ -46,7 +46,13 @@
 .launchbar .lhint { flex: 1 1 100%; font-size: 12px; min-height: 16px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launchbar .input.place { flex: 0 1 112px; min-width: 112px; }   /* a 10-digit place id */
 .launchbar .input.job { flex: 1 1 120px; min-width: 96px; }
-.launchbar .input.user { flex: 1 1 120px; min-width: 110px; max-width: 260px; }
+.launchbar .ac-wrap { position: relative; display: flex; flex: 1 1 120px; min-width: 110px; max-width: 260px; }
+.launchbar .ac-wrap .input.user { flex: 1; width: 100%; }
+/* The rest of a suggested username, drawn faintly right after the typed
+   text (same font and padding as the box). */
+.ac-ghost { position: absolute; inset: 0; display: flex; align-items: center; gap: 0; padding: 0 11px; pointer-events: none; white-space: pre; overflow: hidden; color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.ac-ghost .ac-typed { visibility: hidden; }
+.ac-ghost kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font: 10.5px/15px var(--mono); color: var(--muted); background: var(--surface-2); }
 .launchbar .btn { flex: none; }
 
 /* Checkboxes: a tick toggles one account without touching the rest. */

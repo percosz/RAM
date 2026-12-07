@@ -73,6 +73,54 @@ pub enum PresenceError {
     Malformed,
 }
 
+/// Whether a user can be followed right now, as seen by the account that
+/// would follow them (presence asked with that account's cookie).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum Followable {
+    /// In a game this account may join.
+    Yes,
+    /// Offline, or hidden as offline (invisible): there is no game to join.
+    Offline,
+    /// On the website or in the app, not in a game.
+    NotInGame,
+    InStudio,
+    /// In a game, but Roblox does not tell this account which one: the
+    /// user's joins are off for it (friends only, or no one).
+    JoinsOff,
+}
+
+impl Followable {
+    /// The same for every account that asks: the user is not in a game at
+    /// all. (Joins off depends on who asks.)
+    pub fn nobody_can(&self) -> bool {
+        matches!(self, Followable::Offline | Followable::NotInGame | Followable::InStudio)
+    }
+
+    /// Why a follow would not work, after "{name} ".
+    pub fn why_not(&self) -> &'static str {
+        match self {
+            Followable::Yes => "is in a game",
+            Followable::Offline => "is offline",
+            Followable::NotInGame => "is online but not in a game",
+            Followable::InStudio => "is in Roblox Studio, not in a game",
+            Followable::JoinsOff => "is in a game, but their joins are off for this account",
+        }
+    }
+}
+
+/// Reads a presence answer (asked by the account that would follow) as
+/// whether following works. Roblox names the place and server of a user in
+/// a game only to accounts allowed to join them.
+pub fn followable(p: &Presence) -> Followable {
+    match p.kind {
+        PresenceKind::Offline | PresenceKind::Invisible => Followable::Offline,
+        PresenceKind::Online => Followable::NotInGame,
+        PresenceKind::InStudio => Followable::InStudio,
+        PresenceKind::InGame if p.place_id.is_some() || p.root_place_id.is_some() || p.job_id.is_some() => Followable::Yes,
+        PresenceKind::InGame => Followable::JoinsOff,
+    }
+}
+
 /// The JSON body asking about `user_ids`.
 pub fn request_body(user_ids: &[u64]) -> String {
     serde_json::json!({ "userIds": user_ids }).to_string()
@@ -180,6 +228,21 @@ mod tests {
         assert!(PresenceKind::InGame.is_active() && PresenceKind::Invisible.is_active() && !PresenceKind::Offline.is_active());
         assert_eq!(parse(b"{}"), Err(PresenceError::Malformed));
         assert_eq!(parse(b"nope"), Err(PresenceError::Malformed));
+    }
+
+    #[test]
+    fn whether_a_user_can_be_followed() {
+        let p = |kind, place: Option<u64>, job: Option<&str>| Presence { kind, location: String::new(), place_id: place, root_place_id: None, universe_id: None, job_id: job.map(str::to_string) };
+        assert_eq!(followable(&p(PresenceKind::InGame, Some(7), Some("g"))), Followable::Yes);
+        assert_eq!(followable(&p(PresenceKind::InGame, Some(7), None)), Followable::Yes, "a place without a server still says joins are on");
+        // What Roblox answers an account the user's joins are closed to.
+        assert_eq!(followable(&p(PresenceKind::InGame, None, None)), Followable::JoinsOff);
+        assert_eq!(followable(&p(PresenceKind::Offline, None, None)), Followable::Offline);
+        assert_eq!(followable(&p(PresenceKind::Invisible, None, None)), Followable::Offline);
+        assert_eq!(followable(&p(PresenceKind::Online, None, None)), Followable::NotInGame);
+        assert_eq!(followable(&p(PresenceKind::InStudio, Some(7), None)), Followable::InStudio);
+        assert!(Followable::Offline.nobody_can() && Followable::NotInGame.nobody_can() && Followable::InStudio.nobody_can());
+        assert!(!Followable::JoinsOff.nobody_can() && !Followable::Yes.nobody_can(), "joins depend on who asks");
     }
 
     #[test]

@@ -202,6 +202,8 @@ export interface AccountPatch {
 }
 
 export interface LaunchEvent { account: number; state: string; message: string; }
+/** Who a Follow joins: `ok` launch, `skipped` have the user's joins closed to them. */
+export interface FollowPlan { user_id: number; name: string; ok: number[]; skipped: number[]; }
 /** Launches queued across every running batch: "Launching 2/6". */
 export interface QueueProgress { total: number; started: number; done: number; current: string; waiting: string; stopped: number; }
 
@@ -301,7 +303,9 @@ export const api = {
   refreshAvatars: (force = false) => invoke<void>("refresh_avatars", { force }),
   placeInfo: (placeId: number) => invoke<Game | null>("place_info", { placeId }),
   launch: (ids: number[], placeId: number, jobId: string | null) => invoke<void>("launch", { ids, placeId, jobId }),
-  follow: (ids: number[], username: string) => invoke<void>("follow", { ids, username }),
+  /** Finds the user and asks Roblox, as each account, whether they can be followed now. Rejects with the reason when nobody can. */
+  followCheck: (ids: number[], username: string) => invoke<FollowPlan>("follow_check", { ids, username }),
+  follow: (ids: number[], userId: number, name: string) => invoke<void>("follow", { ids, userId, name }),
 
   openBrowser: (id: number) => invoke<string>("open_browser", { id }),
   browserCapture: (id: number) => invoke<void>("browser_capture", { id }),

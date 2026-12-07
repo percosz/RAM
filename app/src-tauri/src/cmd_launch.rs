@@ -7,6 +7,7 @@ use crate::dto::LaunchEvent;
 use crate::state::{now, Shared};
 use ram_core::client_settings;
 use ram_core::model::{AccountId, RecentLaunch, Target};
+use ram_core::presence;
 use ram_core::roblox::{self, LaunchError, LaunchTarget};
 use ram_core::roblox_profile;
 use ram_core::signin::{self, CheckOutcome};
@@ -468,33 +469,130 @@ pub fn launch(app: AppHandle, state: State<'_, Shared>, ids: Vec<AccountId>, pla
     Ok(())
 }
 
-/// Follows a user by username: resolves the id, then launches into their
-/// server for each selected account.
+/// Who a Follow would join, and which of the selected accounts can.
+#[derive(serde::Serialize)]
+pub struct FollowPlan {
+    pub user_id: u64,
+    /// The name as Roblox spells it.
+    pub name: String,
+    /// Accounts to launch: Roblox said they may join, or could not be asked
+    /// (those try, as before).
+    pub ok: Vec<AccountId>,
+    /// Accounts the user's joins are closed to.
+    pub skipped: Vec<AccountId>,
+}
+
+/// Accounts asked at the same time when checking a follow.
+const FOLLOW_PARALLEL: usize = 6;
+
+/// Whether `user_id` can be followed by the owner of `cookie`, or None when
+/// Roblox did not answer.
+fn followable_for(http: &WinHttp, cookie: Option<&str>, user_id: u64) -> Option<presence::Followable> {
+    presence::fetch(http, cookie, &[user_id]).ok()?.into_iter().find(|(u, _)| *u == user_id).map(|(_, p)| presence::followable(&p))
+}
+
+/// Puts the answers of the accounts that asked together into a plan, or
+/// the reason nothing should launch. `None` answers (Roblox did not say)
+/// launch as before.
+pub fn plan_follow(name: &str, answers: &[(AccountId, Option<presence::Followable>)]) -> Result<(Vec<AccountId>, Vec<AccountId>), String> {
+    use presence::Followable;
+    let any_yes = answers.iter().any(|(_, f)| *f == Some(Followable::Yes));
+    // Not in a game is the same for everyone; an account that was told
+    // otherwise asked a moment later and wins.
+    if !any_yes {
+        if let Some(f) = answers.iter().find_map(|(_, f)| f.as_ref().filter(|f| f.nobody_can())) {
+            return Err(format!("{name} {}, so there is no game to follow. Nothing was launched.", f.why_not()));
+        }
+    }
+    let skipped: Vec<AccountId> = answers.iter().filter(|(_, f)| *f == Some(Followable::JoinsOff)).map(|(id, _)| *id).collect();
+    let ok: Vec<AccountId> = answers.iter().filter(|(_, f)| *f != Some(Followable::JoinsOff)).map(|(id, _)| *id).collect();
+    if ok.is_empty() {
+        let whom = if skipped.len() == 1 { "this account" } else { "these accounts" };
+        return Err(format!("{name} is in a game, but their joins are off for {whom} (friends only, or no one). Nothing was launched."));
+    }
+    Ok((ok, skipped))
+}
+
+/// Before a Follow: finds the user (one of RAM's own accounts needs no
+/// lookup) and asks Roblox, as each selected account, whether they are in a
+/// game that account may join. Nothing launches for a user who is offline
+/// or not in a game, so Roblox never opens just to say the user has left.
 #[tauri::command(async)]
-pub fn follow(app: AppHandle, state: State<'_, Shared>, ids: Vec<AccountId>, username: String) -> Result<(), String> {
-    let username = username.trim().to_string();
-    if username.is_empty() {
+pub fn follow_check(state: State<'_, Shared>, ids: Vec<AccountId>, username: String) -> Result<FollowPlan, String> {
+    let typed = username.trim().to_string();
+    if typed.is_empty() {
+        return Err("Enter a username to follow.".into());
+    }
+    if ids.is_empty() {
+        return Err("Select an account to launch.".into());
+    }
+    let (known, asks) = {
+        let mut s = lock(&state)?;
+        let known = s.store.accounts.iter().find(|a| a.username.eq_ignore_ascii_case(&typed)).and_then(|a| a.roblox_user_id.map(|u| (u, a.username.clone())));
+        let asks: Vec<(AccountId, Option<String>)> = ids.iter().map(|id| (*id, s.cookie(*id))).collect();
+        (known, asks)
+    };
+    let (user_id, name) = match known {
+        Some(k) => k,
+        None => match roblox_profile::find_user(&WinHttp::new(), &typed) {
+            Ok(Some(u)) => u,
+            Ok(None) => return Err(format!("There is no Roblox user called {typed}.")),
+            Err(e) => return Err(format!("Could not look up {typed}: {}.", describe(&e))),
+        },
+    };
+    let mut answers: Vec<(AccountId, Option<presence::Followable>)> = Vec::new();
+    for group in asks.chunks(FOLLOW_PARALLEL) {
+        let got: Vec<_> = std::thread::scope(|scope| {
+            let hs: Vec<_> = group.iter().map(|(id, cookie)| scope.spawn(move || (*id, followable_for(&WinHttp::new(), cookie.as_deref(), user_id)))).collect();
+            hs.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        answers.extend(got);
+    }
+    let plan = plan_follow(&name, &answers);
+    if let Ok(s) = state.lock() {
+        let unknown = answers.iter().filter(|(_, f)| f.is_none()).count();
+        match &plan {
+            Ok((ok, skipped)) => s.log.info(&format!("follow: user {user_id}: launching {} ({unknown} of them unanswered by Roblox), {} skipped (joins off)", ok.len(), skipped.len())),
+            Err(why) => s.log.info(&format!("follow: user {user_id}: not launched ({why})")),
+        }
+    }
+    let (ok, skipped) = plan?;
+    Ok(FollowPlan { user_id, name, ok, skipped })
+}
+
+/// Follows a user (checked first with `follow_check`) into their server
+/// for each account. Each account asks again right before its launch: one
+/// whose turn comes after the user has left is not started.
+#[tauri::command(async)]
+pub fn follow(app: AppHandle, state: State<'_, Shared>, ids: Vec<AccountId>, user_id: u64, name: String) -> Result<(), String> {
+    if user_id == 0 {
         return Err("Enter a username to follow.".into());
     }
     let spacing = {
         let s = lock(&state)?;
         s.store.settings.launch_spacing_secs
     };
-    std::thread::spawn(move || {
-        let http = WinHttp::new();
-        match roblox_profile::resolve_username(&http, &username) {
-            Ok(user_id) => {
-                let target = LaunchTarget::Follow { user_id };
-                run_launches(app, ids, target, Target::Place { place_id: 0 }, spacing, true);
-            }
-            Err(e) => {
-                for id in ids {
-                    emit_launch(&app, id, "Failed", format!("Could not find {username}: {}", describe(&e)));
-                }
-            }
-        }
-    });
+    run_launches_with(app, ids, LaunchTarget::Follow { user_id }, Target::Place { place_id: 0 }, spacing, true, Some(name));
     Ok(())
+}
+
+/// Takes `n` launches of batch `gen` out of the count without stopping any
+/// other batch.
+fn queue_forget(app: &AppHandle, gen: u64, n: u32) {
+    let mut q = queue();
+    if q.gen != gen || n == 0 {
+        return;
+    }
+    q.total = q.total.saturating_sub(n).max(q.done);
+    q.started = q.started.min(q.total);
+    if q.done >= q.total {
+        q.total = 0;
+        q.started = 0;
+        q.done = 0;
+        q.current.clear();
+        q.waiting.clear();
+    }
+    emit_queue(app, &q, 0);
 }
 
 /// Serializes the short part of a launch that writes Roblox's files and
@@ -747,12 +845,20 @@ pub fn rejoin_launch(app: AppHandle, id: AccountId, target: LaunchTarget, model_
 /// `remember`: this is a launch the user asked for, so it becomes the way
 /// the account is rejoined and clears any rejoin in progress.
 fn run_launches(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model_target: Target, spacing: u32, remember: bool) {
+    run_launches_with(app, ids, target, model_target, spacing, remember, None);
+}
+
+/// `follow_name`: a Follow the user asked for; each account checks that
+/// the user can still be joined right before its launch.
+fn run_launches_with(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model_target: Target, spacing: u32, remember: bool, follow_name: Option<String>) {
     std::thread::spawn(move || {
         let http = WinHttp::new();
         let mut first = true;
         let ids = batch_order(&app, ids);
         let gen = queue_add(&app, ids.len());
-        for id in ids {
+        // Set when the followed user left: the accounts not yet launched.
+        let mut left_behind: Vec<AccountId> = Vec::new();
+        for (index, &id) in ids.iter().enumerate() {
             if !first && spacing > 0 && !queue_sleep(gen, std::time::Duration::from_secs(spacing as u64)) {
                 break;
             }
@@ -773,6 +879,26 @@ fn run_launches(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model
                 emit_launch(&app, id, "Failed", "No cookie stored. Add one, or sign in through Open Browser.");
                 continue;
             };
+            if let (LaunchTarget::Follow { user_id }, Some(name)) = (&target, &follow_name) {
+                emit_launch(&app, id, "Launching", format!("Checking that {name} can be joined…"));
+                match followable_for(&http, Some(&cookie), *user_id) {
+                    Some(f) if f.nobody_can() => {
+                        // Every later account would only get Roblox's "followed user has left".
+                        if let Ok(s) = app.state::<Shared>().lock() {
+                            s.log.info(&format!("follow: user {user_id} {}; {} launch(es) not started", f.why_not(), ids.len() - index));
+                        }
+                        emit_launch(&app, id, "Failed", format!("{name} {} now, so the rest of the follow was not launched.", f.why_not()));
+                        left_behind = ids[index + 1..].to_vec();
+                        break;
+                    }
+                    Some(presence::Followable::JoinsOff) => {
+                        emit_launch(&app, id, "Failed", format!("Not launched: {name} is in a game, but their joins are off for this account."));
+                        continue;
+                    }
+                    // In a game this account may join, or Roblox did not answer: launch as before.
+                    _ => {}
+                }
+            }
             let _serial = LAUNCH_LOCK.lock().unwrap_or_else(|p| p.into_inner());
             emit_launch(&app, id, "Launching", "Requesting a ticket…");
             let now_ms = std::time::SystemTime::now()
@@ -871,6 +997,12 @@ fn run_launches(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, model
             drop(_serial);
             ensure_settler(app.clone());
         }
+        if !left_behind.is_empty() {
+            for id in &left_behind {
+                emit_launch(&app, *id, "Exited", "");
+            }
+            queue_forget(&app, gen, left_behind.len() as u32);
+        }
     });
 }
 
@@ -900,5 +1032,39 @@ mod order_tests {
         // One kind only: the user's order is untouched.
         assert_eq!(order_by_settings(vec![(5, Some("a")), (3, Some("a")), (9, Some("a"))], None), vec![5, 3, 9]);
         assert_eq!(order_by_settings::<&str>(vec![], None), Vec::<u64>::new());
+    }
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::plan_follow;
+    use ram_core::presence::Followable::{self, *};
+
+    fn plan(answers: &[(u64, Option<Followable>)]) -> Result<(Vec<u64>, Vec<u64>), String> {
+        plan_follow("Someone", answers)
+    }
+
+    #[test]
+    fn nothing_launches_when_the_user_is_not_in_a_game() {
+        let e = plan(&[(1, Some(Offline)), (2, Some(Offline))]).unwrap_err();
+        assert!(e.starts_with("Someone is offline") && e.ends_with("Nothing was launched."), "{e}");
+        assert!(plan(&[(1, Some(NotInGame)), (2, None)]).unwrap_err().contains("not in a game"));
+        assert!(plan(&[(1, Some(InStudio))]).unwrap_err().contains("Studio"));
+    }
+
+    #[test]
+    fn joins_off_skips_only_the_accounts_it_is_off_for() {
+        assert_eq!(plan(&[(1, Some(Yes)), (2, Some(JoinsOff)), (3, Some(Yes))]), Ok((vec![1, 3], vec![2])));
+        let e = plan(&[(1, Some(JoinsOff)), (2, Some(JoinsOff))]).unwrap_err();
+        assert!(e.contains("joins are off for these accounts"), "{e}");
+        assert!(plan(&[(1, Some(JoinsOff))]).unwrap_err().contains("for this account"));
+    }
+
+    #[test]
+    fn unanswered_accounts_still_try_and_a_later_yes_wins() {
+        assert_eq!(plan(&[(1, None), (2, None)]), Ok((vec![1, 2], vec![])));
+        assert_eq!(plan(&[(1, None), (2, Some(JoinsOff))]), Ok((vec![1], vec![2])));
+        // One account saw them in a game a moment after another saw them offline.
+        assert_eq!(plan(&[(1, Some(Offline)), (2, Some(Yes))]), Ok((vec![1, 2], vec![])));
     }
 }

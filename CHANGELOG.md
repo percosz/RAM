@@ -4,6 +4,13 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## 1.3.0 (2026-12-06)
+
+### Changed
+- **Follow checks first.** Before anything launches, RAM asks Roblox (as each selected account) whether the user is in a game that account may join. If they are offline, on the website or in Studio, nothing launches and RAM says why, instead of Roblox opening only to say the user has left. Accounts the user's joins are off for (friends only, or no one) are skipped and named. In a batch, each account checks again right before its turn, and the rest are not started once the user has left. If Roblox does not answer, Follow launches as before.
+- **Tab completes the username to follow** from your own accounts: after three letters, the rest of the name shows faintly, Tab (or →) fills it in, Esc hides it. Accounts in a game are suggested first; nothing is suggested while Hide names is on.
+- A username that does not exist now says so, instead of "unexpected response".
+
 ## 1.2.0 (2026-12-06)
 
 ### Changed
