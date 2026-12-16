@@ -23,6 +23,21 @@ left out. An installer downloaded by the auto-updater still counts.
 
 ![Accounts](docs/screenshot-accounts.png)
 
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshot-welcome.png" alt="First open"><br>First open: pick how cookies are kept</td>
+<td width="50%"><img src="docs/screenshot-add.png" alt="Add an account"><br>Add: sign in, paste a cookie, paste a list, or import from Roblox Account Manager</td>
+</tr>
+<tr>
+<td><img src="docs/screenshot-menu.png" alt="Right-click menu"><br>Right-click any account; Groups makes and fills groups</td>
+<td><img src="docs/screenshot-settings-search.png" alt="Settings search"><br>Settings on one page, with search (Ctrl+F)</td>
+</tr>
+<tr>
+<td><img src="docs/screenshot-diagnostics.png" alt="Diagnostics"><br>Diagnostics: how each client ended, and why</td>
+<td><img src="docs/screenshot-tutorial.png" alt="Tutorial"><br>A short tour on first launch</td>
+</tr>
+</table>
+
 ## Download
 
 Go to the [latest release](https://github.com/percosz/RAM/releases/latest):
@@ -177,7 +192,7 @@ auto-updater verifies every update against RAM's own release signature.
   every version since the one you had.
 
 <details>
-<summary>More screenshots</summary>
+<summary>More screenshots: themes and Settings</summary>
 
 ![Windows XP theme](docs/screenshot-theme-xp.png)
 
@@ -193,11 +208,7 @@ auto-updater verifies every update against RAM's own release signature.
 
 ![Terminal theme](docs/screenshot-theme-terminal.png)
 
-![Tutorial](docs/screenshot-tutorial.png)
-
 ![Settings](docs/screenshot-settings.png)
-
-![Diagnostics](docs/screenshot-diagnostics.png)
 
 </details>
 
