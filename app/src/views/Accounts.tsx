@@ -73,7 +73,7 @@ function SignInMark({ a }: { a: Account }) {
   return <span className={`mark ${t}`} title={title}><i />{label}</span>;
 }
 
-/** The row's last column: in game, in Studio or online right now; empty otherwise (the details say when it was last online). */
+/** The row's last column: who is on the account right now, else when it was last online. */
 function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good"; title: string } {
   const p = a.presence;
   if (a.client === "Running") return { text: "in game", cls: "good", title: "In a game on this PC, in a client RAM is tracking." };
@@ -82,7 +82,7 @@ function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good";
   if (p?.kind === "Online" || p?.kind === "Invisible") return { text: "online", cls: "accent", title: "Online on the website or in the app right now, not in a game." };
   const when = a.last_online ?? a.last_used;
   return {
-    text: "", cls: "",
+    text: ago(when), cls: "",
     title: when
       ? `Last seen online ${new Date(when * 1000).toLocaleString()}. Roblox no longer reports this, so RAM records it itself while it is running.`
       : "RAM has not seen this account online yet.",
@@ -554,13 +554,11 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
 
       <div className="launchbar" data-tour="launch">
         <div className="lgroup">
-          <div className="input igroup">
           <Btn icon title="Saved places" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPlacesMenu({ x: r.left, y: r.top - 6 }); }}><Bookmark /></Btn>
-          <input className="input place mono" placeholder="Place ID" value={placeId} onChange={(e) => setPlaceId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && join()} title="Place ID or game link" />
+          <input className={`input place mono ${showJob ? "" : "wide"}`} placeholder="Place ID" value={placeId} onChange={(e) => setPlaceId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && join()} title="Place ID or game link" />
           {showJob
             ? <input className="input job mono" placeholder="Job ID" autoFocus={jobOpen && !jobId} value={jobId} onChange={(e) => setJobId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void join(); if (e.key === "Escape") { setJobId(""); setJobOpen(false); } }} onBlur={() => { if (!jobId.trim() && document.hasFocus()) setJobOpen(false); }} title="Join this exact server. Leave empty for any server of the place." />
             : <Btn icon onClick={() => setJobOpen(true)} title="Join a specific server (Job ID)"><Hash /></Btn>}
-          </div>
           <Btn kind="primary" onClick={() => join()} disabled={!selected.length || place.state === "unknown" || asking} title={selected.length ? `Launch ${selected.length} selected` : "Select accounts to launch"}><Play />Join Server</Btn>
         </div>
         <div className="lgroup">
