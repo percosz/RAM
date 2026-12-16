@@ -4,7 +4,7 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
-## Unreleased
+## 1.4.0 (2026-12-15)
 
 ### Changed
 - **The vault comes first.** The first time RAM opens, it asks how your cookies are kept before anything else (the tour waits), so an import from Roblox Account Manager no longer lands with every account "unknown" because no vault was set up. Windows Hello is recommended where the PC has it; your Windows account and a master password are there too.
