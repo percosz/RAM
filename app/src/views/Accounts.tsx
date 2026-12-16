@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Plus, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
+import { Plus, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot, Download, Users, Hash } from "lucide-react";
 import { api, ago, signInLabel, type Account, type FollowPlan, type Game } from "../api";
 import { Avatar, Btn, Field, Modal, Toggle, tone } from "../components";
 import { ContextMenu, type MenuItem } from "../menu";
@@ -18,13 +18,12 @@ function matches(a: Account, q: string): boolean {
   return [a.username, a.alias, a.display_name, a.group, a.notes, ...a.tags].some((v) => v.toLowerCase().includes(s));
 }
 
-/** Second line of a row: launch progress, else alias and description, else the sign-in detail. */
+/** Second line of a row: launch progress, else alias and description. */
 function subtitle(a: Account, hide: boolean, ls?: { state: string; message: string }): string {
   if (ls && ls.state !== "Running" && ls.message) return ls.message;
   const parts = [maskName(a.alias.trim(), hide), a.notes.split(/\r?\n/)[0] ?? ""].map((s) => s.trim()).filter(Boolean);
   if (parts.length) return parts.join(" · ");
   if (!hide && a.display_name && a.display_name !== a.username) return a.display_name;
-  if (a.sign_in.detail && a.sign_in.state !== "Verified") return a.sign_in.detail;
   return "";
 }
 
@@ -74,7 +73,7 @@ function SignInMark({ a }: { a: Account }) {
   return <span className={`mark ${t}`} title={title}><i />{label}</span>;
 }
 
-/** The row's last column: who is on the account right now, else when it was last online. */
+/** The row's last column: in game, in Studio or online right now; empty otherwise (the details say when it was last online). */
 function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good"; title: string } {
   const p = a.presence;
   if (a.client === "Running") return { text: "in game", cls: "good", title: "In a game on this PC, in a client RAM is tracking." };
@@ -83,7 +82,7 @@ function seen(a: Account): { text: string; cls: "" | "accent" | "warn" | "good";
   if (p?.kind === "Online" || p?.kind === "Invisible") return { text: "online", cls: "accent", title: "Online on the website or in the app right now, not in a game." };
   const when = a.last_online ?? a.last_used;
   return {
-    text: ago(when), cls: "",
+    text: "", cls: "",
     title: when
       ? `Last seen online ${new Date(when * 1000).toLocaleString()}. Roblox no longer reports this, so RAM records it itself while it is running.`
       : "RAM has not seen this account online yet.",
@@ -105,6 +104,9 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
   const [placeId, setPlaceId] = useState(() => recall("ram.place", String(ROGUE_LINEAGE)));
   const [jobId, setJobId] = useState(() => recall("ram.job", ""));
   const [follow, setFollow] = useState(() => recall("ram.follow", ""));
+  // The Job ID box is hidden until wanted: most launches only need a place.
+  const [jobOpen, setJobOpen] = useState(false);
+  const showJob = jobOpen || !!jobId.trim();
   useEffect(() => { keep("ram.place", placeId); }, [placeId]);
   useEffect(() => { keep("ram.job", jobId); }, [jobId]);
   useEffect(() => { keep("ram.follow", follow); }, [follow]);
@@ -484,7 +486,15 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
 
       <div className="list" data-tour="list">
         {accounts.length === 0 ? (
-          <div className="empty"><div><b>No accounts yet.</b><br />Add one, or import from Roblox Account Manager.</div></div>
+          <div className="empty"><div className="welcome">
+            <span className="welcome-ic"><Users /></span>
+            <b>No accounts yet</b>
+            <span className="muted">Sign in with Roblox, paste a cookie, or bring everything over from Roblox Account Manager.</span>
+            <div className="row" style={{ justifyContent: "center", gap: 8, marginTop: 6 }}>
+              <Btn kind="primary" onClick={() => setDialog({ kind: "add" })}><Plus />Add an account</Btn>
+              <Btn onClick={() => setDialog({ kind: "import" })}><Download />Import from Roblox Account Manager</Btn>
+            </div>
+          </div></div>
         ) : visible.length === 0 ? (
           <div className="empty"><div>No accounts match.</div></div>
         ) : grouped.map(([g, list]) => {
@@ -538,15 +548,19 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
         {one ? (
           <Details a={one} onOpenBrowser={() => openBrowser(one.id)} onCheck={() => check([one.id])} onClose={() => void closeClients([one.id])} />
         ) : (
-          <div className="empty"><div>{selected.length > 1 ? <><b>{selected.length} accounts selected</b><br /><span className="muted">Join Server launches them one by one{snap?.settings.launch_spacing_secs ? `, ${snap.settings.launch_spacing_secs}s apart` : ""}. Right-click for more.</span><br /><br /><Btn sm onClick={() => check(selected)}><RefreshCw />Check selected</Btn></> : <>Select an account to see its details.<br /><span className="muted">Tick boxes pick several; drag rows to reorder; right-click for actions.</span></>}</div></div>
+          <div className="empty"><div>{accounts.length === 0 ? <span className="muted">The account you select shows here.</span> : selected.length > 1 ? <><b>{selected.length} accounts selected</b><br /><span className="muted">Join Server launches them one by one{snap?.settings.launch_spacing_secs ? `, ${snap.settings.launch_spacing_secs}s apart` : ""}. Right-click for more.</span><br /><br /><Btn sm onClick={() => check(selected)}><RefreshCw />Check selected</Btn></> : <>Select an account to see its details.<br /><span className="muted">Tick boxes pick several; drag rows to reorder; right-click for actions.</span></>}</div></div>
         )}
       </aside>
 
       <div className="launchbar" data-tour="launch">
         <div className="lgroup">
+          <div className="input igroup">
           <Btn icon title="Saved places" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPlacesMenu({ x: r.left, y: r.top - 6 }); }}><Bookmark /></Btn>
           <input className="input place mono" placeholder="Place ID" value={placeId} onChange={(e) => setPlaceId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && join()} title="Place ID or game link" />
-          <input className="input job mono" placeholder="Job ID" value={jobId} onChange={(e) => setJobId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && join()} />
+          {showJob
+            ? <input className="input job mono" placeholder="Job ID" autoFocus={jobOpen && !jobId} value={jobId} onChange={(e) => setJobId(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void join(); if (e.key === "Escape") { setJobId(""); setJobOpen(false); } }} onBlur={() => { if (!jobId.trim() && document.hasFocus()) setJobOpen(false); }} title="Join this exact server. Leave empty for any server of the place." />
+            : <Btn icon onClick={() => setJobOpen(true)} title="Join a specific server (Job ID)"><Hash /></Btn>}
+          </div>
           <Btn kind="primary" onClick={() => join()} disabled={!selected.length || place.state === "unknown" || asking} title={selected.length ? `Launch ${selected.length} selected` : "Select accounts to launch"}><Play />Join Server</Btn>
         </div>
         <div className="lgroup">
@@ -608,20 +622,19 @@ function Details({ a, onOpenBrowser, onCheck, onClose }: { a: Account; onOpenBro
         </div>
       </div>
       <div className="chips">
-        <span className={`badge ${t}`} title={a.sign_in.detail}><span className="dot" />{a.checking ? "Checking…" : signInLabel(a.sign_in.state)}{a.sign_in.last_check ? ` · ${ago(a.sign_in.last_check)}` : ""}</span>
+        <span className={`badge ${t}`} title={a.sign_in.detail}><span className="dot" />{a.checking ? "Checking…" : signInLabel(a.sign_in.state)}{a.sign_in.last_check && !a.checking ? ` · checked ${ago(a.sign_in.last_check)}${ago(a.sign_in.last_check) === "now" ? "" : " ago"}` : ""}</span>
         {a.robux != null && <span className="badge accent">R$ {hide ? "•••" : a.robux.toLocaleString()}</span>}
         {a.premium && <span className="badge warn">Premium</span>}
         {a.client === "Running" ? <span className="badge good" title={seen(a).title}>In game here</span>
           : a.presence?.kind === "InGame" ? <span className="badge warn" title={seen(a).title}>In game elsewhere{a.presence.location ? ` · ${a.presence.location}` : ""}</span>
           : a.presence?.kind === "InStudio" ? <span className="badge warn" title={seen(a).title}>In Studio</span>
           : a.presence?.kind === "Online" || a.presence?.kind === "Invisible" ? <span className="badge accent" title={seen(a).title}>Online</span>
-          : (a.last_online ?? a.last_used) ? <span className="badge muted" title={seen(a).title}>last online {seen(a).text}</span> : null}
+          : (a.last_online ?? a.last_used) ? <span className="badge muted" title={seen(a).title}>last online {ago(a.last_online ?? a.last_used)}{ago(a.last_online ?? a.last_used) === "now" ? "" : " ago"}</span> : null}
         {!a.has_cookie ? <span className="badge muted">no cookie</span>
           : a.has_password ? <span className="badge muted" title="Signed in with username and password. The password is saved in the vault, so both it and the cookie can be copied (right-click → Copy)."><KeyRound style={{ width: 11, height: 11 }} />login + password</span>
           : a.method === "Login" ? <span className="badge muted" title="Signed in through the browser. Only the session cookie is stored; no password was saved."><KeyRound style={{ width: 11, height: 11 }} />browser sign-in</span>
           : <span className="badge muted" title="Added from a cookie. Only the session cookie is stored; there is no password to copy."><KeyRound style={{ width: 11, height: 11 }} />cookie only</span>}
       </div>
-      {a.sign_in.detail && a.sign_in.state !== "Verified" && <div className="hint">{a.sign_in.detail}</div>}
 
       <div className="actions">
         <Btn kind="primary" onClick={onOpenBrowser} title={`Open roblox.com in ${browserName}, signed in as this account (its own profile). A sign-in done there is saved automatically.`}><Globe />Open Browser</Btn>

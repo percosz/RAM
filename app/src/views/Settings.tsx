@@ -366,7 +366,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
             <Seg sm value={settings.backdrop} options={[["", "Solid"], ["clear", "Clear"], ["mica", "Mica"], ["acrylic", "Acrylic"]]} onChange={(b) => saveSettings({ backdrop: b })} />
             <span />
             <div className="hint">
-              Lets your desktop show through the window, tinted by the theme. <b>Clear</b> shows what is behind as it is, with no blur, and works on every PC. <b>Mica</b> (Windows 11, a soft blur of the wallpaper) and <b>Acrylic</b> (a blur of whatever is behind) are Windows' own materials: Windows only draws them while RAM is the active window and its Transparency effects are on. Windows XP and Classic stay solid.
+              Lets the desktop show through, tinted by the theme. <b>Clear</b> works everywhere; <b>Mica</b> (Windows 11) and <b>Acrylic</b> blur it, and only while RAM is the active window.
               {(settings.backdrop === "mica" || settings.backdrop === "acrylic") && !snap.transparency_effects && <> <b className="warn">Transparency effects are turned off in Windows on this PC (Settings → Personalization → Colors), so {settings.backdrop === "mica" ? "Mica" : "Acrylic"} shows as a solid colour. Use Clear, or turn that setting on.</b></>}
               {settings.backdrop === "mica" && snap.windows_build > 0 && snap.windows_build < 22000 && <> <b>Mica needs Windows 11; this PC stays solid.</b></>}
               {settings.backdrop !== snap.backdrop && !(settings.backdrop === "mica" && snap.windows_build > 0 && snap.windows_build < 22000) && <> <b>Takes effect when RAM starts again.</b> <a href="#" onClick={(e) => { e.preventDefault(); api.restartApp().catch(() => {}); }}>Restart now</a></>}
@@ -377,7 +377,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
               <span>See-through</span>
               <input type="range" min={20} max={95} step={5} value={115 - settings.backdrop_tint} onChange={(e) => saveSettings({ backdrop_tint: 115 - Number(e.target.value) })} title={`${100 - settings.backdrop_tint}% of the desktop shows through`} />
               <span />
-              <div className="hint">Further right shows more of the desktop and less of the theme's colour. Text gets harder to read over a busy background.</div>
+              <div className="hint">Further right shows more desktop and less colour.</div>
             </div>
           )}
           <Field label="Accent">
@@ -402,7 +402,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
             <span>Font</span>
             <FontPicker value={settings.font ?? ""} onChange={(font) => saveSettings({ font })} />
             <span />
-            <div className="hint">Each font is shown in its own face. <b>Default</b> is the theme's font (Windows XP, Classic and Terminal have their own). Place IDs, job IDs and code stay monospace.</div>
+            <div className="hint"><b>Default</b> uses the theme's font. IDs and code stay monospace.</div>
           </div>
           <div className="kv">
             <span>Text size</span>
@@ -422,11 +422,11 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
       <section className="card">
         <div className="card-h">Window and privacy</div>
         <div className="card-b">
-          <Toggle checked={settings.always_on_top} onChange={(c) => saveSettings({ always_on_top: c })} label="Always on top" hint="Keeps RAM's window above every other window, Roblox clients included, until you turn this off. A game in exclusive fullscreen still covers it." />
+          <Toggle checked={settings.always_on_top} onChange={(c) => saveSettings({ always_on_top: c })} label="Always on top" hint="Keeps RAM above every other window, Roblox included. A fullscreen game still covers it." />
           <Toggle checked={settings.streamer_mode} onChange={(c) => saveSettings({ streamer_mode: c })} label="Streamer mode"
-            hint="RAM's window does not appear at all in recordings, streams and screenshots (OBS, Discord, the Windows tools): viewers see whatever is behind it, while you see it as usual. Names in RAM's notifications are masked too. Works at once, no restart. Needs Windows 10 version 2004 or newer; a capture card or a camera pointed at the screen still sees the window, and Roblox's own windows are not hidden. NVIDIA Instant Replay turns itself off while this is on when it records the desktop: it treats a window hidden from capture like protected video. To keep Instant Replay, leave this off and turn on Hide names: names are masked in RAM and its notifications, and recorders keep working." />
-          <Toggle checked={settings.gpu_rendering} onChange={(c) => saveSettings({ gpu_rendering: c })} label="Draw RAM with the graphics card" hint="Off, RAM's window is drawn by the processor: about 25 MB less memory, and the graphics card is left to Roblox. Turn it on if scrolling or animations feel slow. Applies the next time RAM starts." />
-          <Toggle checked={settings.hide_usernames} onChange={(c) => saveSettings({ hide_usernames: c })} label="Hide names" hint="For screenshots and streams: usernames and aliases show only their first three characters, and avatars, Robux and user IDs are hidden." />
+            hint="Hides RAM's window from recordings, streams and screenshots; you still see it. NVIDIA Instant Replay turns itself off with this on: use Hide names instead." />
+          <Toggle checked={settings.gpu_rendering} onChange={(c) => saveSettings({ gpu_rendering: c })} label="Draw RAM with the graphics card" hint="Off saves about 25 MB and leaves the graphics card to Roblox. Turn on if RAM feels slow. Applies after a restart." />
+          <Toggle checked={settings.hide_usernames} onChange={(c) => saveSettings({ hide_usernames: c })} label="Hide names" hint="Shows only the first three letters of names, and hides avatars, Robux and user IDs." />
         </div>
       </section>
       </Sec>
@@ -436,7 +436,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
         <div className="card-h">Launching</div>
         <div className="card-b">
           <Toggle checked={settings.multi_instance} onChange={(c) => saveSettings({ multi_instance: c })} label="Run several Roblox clients at once (multi-instance)"
-            hint={`Holds Roblox's single-instance lock so more than one client can run; never modifies the client. ${snap.multi_instance_held ? "Active." : settings.multi_instance ? "Not working: another program already holds the lock (close Roblox or the other manager, then Try again)." : ""}`} />
+            hint={`Holds Roblox's single-instance lock so several clients can run. The client is never modified. ${snap.multi_instance_held ? "Active." : settings.multi_instance ? "Not working: another program holds the lock." : ""}`} />
           {settings.multi_instance && !snap.multi_instance_held && (
             <div className="row" style={{ gap: 8 }}>
               <Btn sm onClick={async () => { const s = await api.multiInstanceStatus(true); await refresh(); toast(s.held ? "Multi-instance works now." : `Still held by another program${s.suspects.length ? `: maybe ${s.suspects.join(", ")}` : ""}.`, s.held ? "good" : "warn"); }}>Try again</Btn>
@@ -448,7 +448,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
           </div>
           <Toggle checked={settings.include_main_in_batch} onChange={(c) => saveSettings({ include_main_in_batch: c })} label="Include Main in Select All" />
           <Toggle checked={settings.memory_guard} onChange={(c) => saveSettings({ memory_guard: c })} label="Wait for memory before each launch"
-            hint="Before starting each client, RAM checks there is room for it (about 3.5 GB). If not, the batch pauses for up to a minute and then stops, instead of filling the PC until Windows starts closing programs." />
+            hint="Pauses the batch when there is no room for another client (about 3.5 GB) instead of running the PC out of memory." />
           <div className="kv">
             <span>Browser</span>
             <select className="select" value={settings.browser} onChange={(e) => saveSettings({ browser: e.target.value })}>
@@ -456,7 +456,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
               {browsers.map((b) => <option key={b.path} value={b.path}>{b.name}</option>)}
             </select>
             <span />
-            <div className="hint">Used for Open Browser and for signing in, with a separate profile per account. "Windows default" follows your default browser each time; pick one to pin it. Now using <b>{snap.browser_name || "none (install Brave, Chrome or Edge)"}</b>.</div>
+            <div className="hint">Used for Open Browser and signing in, one profile per account. Now using <b>{snap.browser_name || "none (install Brave, Chrome or Edge)"}</b>.</div>
           </div>
           <div className="hint">Launches go through <b>{snap.launcher_name}</b>, the program registered for roblox-player links.</div>
         </div>
@@ -466,28 +466,28 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
         <div className="card-h">While clients run</div>
         <div className="card-b">
           <Toggle checked={settings.auto_rejoin} onChange={(c) => saveSettings({ auto_rejoin: c })} label="Rejoin when a client is disconnected or crashes"
-            hint="Launches the alt again the way it last joined: the same server, the same place, or the user it followed. If that does not get it back in, it goes to the place instead. Not when you close a client yourself, not when another sign-in replaced it, and never Main." />
+            hint="Relaunches an alt that dropped, into the same server, place or user. Not after you close it, and never Main." />
           {settings.auto_rejoin && (
             <div className="kv">
               <span>Rejoin attempts</span>
               <Seg sm value={String(settings.rejoin_max)} options={[["1", "1"], ["3", "3"], ["5", "5"], ["10", "10"]]} onChange={(v) => saveSettings({ rejoin_max: Number(v) })} />
               <span />
-              <div className="hint">Waits 10 s before the first, then 30 s, 90 s and longer. A client that stays up for 10 minutes resets the count.</div>
+              <div className="hint">Waits 10 s, then 30 s, 90 s and longer. Resets once a client stays up 10 minutes.</div>
             </div>
           )}
           <Toggle checked={settings.notify_ended} onChange={(c) => saveSettings({ notify_ended: c })} label="Notify when a client drops"
-            hint="A Windows notification when a client is disconnected, crashes, is replaced by another sign-in or has its sign-in refused. Not when you close one yourself. Several at once are counted in one notification, and names follow Hide names." />
+            hint="A Windows notification when a client disconnects, crashes or is signed out. Not when you close one." />
           {settings.notify_ended && (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, marginLeft: 46 }}>
               <Btn sm onClick={async () => { try { await api.notifyTest(); } catch (e) { toast(String(e), "bad"); } }}>Send a test notification</Btn>
-              <span className="hint">Nothing appeared? Windows holds notifications back while Do not disturb is on, which it turns on by itself during a full-screen game. They wait in the notification centre. To let RAM through: Windows Settings → System → Notifications → Set priority notifications → Add apps → RAM.</span>
+              <div className="hint" style={{ alignSelf: "stretch" }}>Nothing showed? Do not disturb holds them during full-screen games. Allow RAM in Windows Settings → System → Notifications.</div>
             </div>
           )}
           <div className="kv">
             <span>Check who is in game every</span>
             <Seg sm value={String(settings.presence_every_secs)} options={[["10", "10 s"], ["15", "15 s"], ["30", "30 s"], ["45", "45 s"], ["60", "60 s"]]} onChange={(v) => saveSettings({ presence_every_secs: Number(v) })} />
             <span />
-            <div className="hint">How often RAM asks Roblox whether each account is online or in a game. It is also asked right before every launch. If Roblox asks RAM to slow down, it waits longer by itself.</div>
+            <div className="hint">How often RAM asks Roblox who is online or in a game. It also asks right before every launch.</div>
           </div>
           <div className="kv">
             <span>Check sign-ins automatically</span>
@@ -504,7 +504,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
         <div className="card-h">Alt graphics</div>
         <div className="card-b">
           <div className="hint">
-            Lower each alt client's FPS and graphics. The FPS cap and quality go into Roblox's own settings file; rendering flags go into the FastFlag file {snap.launcher_name === "Roblox" ? "next to the client" : `${snap.launcher_name} applies at launch`}. Both are written just before a client starts and put back as soon as it has read them, so your own Roblox keeps its settings.
+            Lowers each alt client's FPS and graphics. Your own Roblox settings are put back right after each launch.
             {mainName ? <> <b>{mainName}</b> is Main and is never touched.</> : <> Mark your own account as <b>Main</b> so it is never touched.</>}
           </div>
           <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
@@ -520,7 +520,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
             <PerfRow label="Apply performance settings to alt clients" hint="Off: nothing is written anywhere.">
               <Switch checked={g.enabled} onChange={(c) => saveGraphics({ enabled: c })} />
             </PerfRow>
-            <PerfRow label="FPS cap" hint="Frames per second each alt client draws (5–360). 0 leaves the user's own cap. Override it per account in its details; Main is exempt.">
+            <PerfRow label="FPS cap" hint="Per alt client, 5–360; 0 keeps the user's own cap. Set one per account in its details. Main is exempt.">
               <input className="input" type="number" min={0} max={360} value={g.fps_cap} onChange={(e) => saveGraphics({ fps_cap: Math.max(0, Math.min(360, Number(e.target.value) || 0)) })} /><span className="muted">FPS</span>
             </PerfRow>
             <PerfRow label="Lowest graphics" hint="Graphics quality level 1 for alts. Saves most of the GPU and CPU.">
@@ -546,10 +546,10 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
                 <PerfRow label="Pause lighting updates" hint="Stops voxel lighting updates; lighting can look wrong."><Switch checked={g.render.pause_voxelizer} onChange={(pause_voxelizer) => render({ pause_voxelizer })} /></PerfRow>
               </div>
             )}
-            <PerfRow label="Volume 0" hint="Sets Roblox's own volume to 0 for alt clients, and puts yours back afterwards. Full quality accounts keep their sound.">
+            <PerfRow label="Volume 0" hint="Mutes alt clients and restores the volume afterwards. Full quality accounts keep their sound.">
               <Switch checked={g.mute_volume} onChange={(c) => saveGraphics({ mute_volume: c, ...(c && !g.enabled ? { enabled: true } : {}) })} />
             </PerfRow>
-            <PerfRow label="Custom FastFlags" hint="Your own flags, written for every alt client after the ones above (so they win). Applied even for Full quality accounts.">
+            <PerfRow label="Custom FastFlags" hint="Your own flags for every alt client, applied last so they win. Full quality accounts get them too.">
               {flagsText === null
                 ? <Btn sm onClick={() => setFlagsText(JSON.stringify(g.custom_flags, null, 2))}>Edit… ({Object.keys(g.custom_flags).length})</Btn>
                 : <Btn sm kind="primary" onClick={saveFlags}>Save</Btn>}
@@ -568,23 +568,23 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
       <section className="card">
         <div className="card-h">Running clients: windows, sound, CPU, memory, network</div>
         <div className="card-b">
-          <div className="hint">Applied to alt clients while they run, never to Main or Full quality accounts, and only to clients RAM can tie to an account. Everything is off until you turn it on.</div>
+          <div className="hint">Only for alt clients RAM can match to an account; never Main or Full quality. All off until you turn them on.</div>
           <div>
             <PerfRow label="Minimize on launch" hint="Each alt client minimizes once it has joined a game, without stealing your focus.">
               <Switch checked={lim.minimize_on_launch} onChange={(c) => saveLimits({ minimize_on_launch: c })} />
             </PerfRow>
-            <PerfRow label="Start clients tiny" hint="Each alt client's window shrinks to this size once it has joined a game (smaller than Roblox normally allows). A client you restore from minimized grows back.">
+            <PerfRow label="Start clients tiny" hint="Alt windows shrink to this once in a game. Restoring one from minimized grows it back.">
               <input className="input" type="number" min={160} max={1920} value={lim.tiny_width} onChange={(e) => saveLimits({ tiny_width: Number(e.target.value) || 320 })} /><span className="muted">×</span>
               <input className="input" type="number" min={120} max={1080} value={lim.tiny_height} onChange={(e) => saveLimits({ tiny_height: Number(e.target.value) || 240 })} /><span className="muted">px</span>
               <Switch checked={lim.tiny_on_launch} onChange={(c) => saveLimits({ tiny_on_launch: c })} />
             </PerfRow>
-            <PerfRow label="Tile alt windows" hint="Each time an alt joins a game, every alt window is arranged in a grid on the main screen (Main and Full quality accounts are left where they are). Replaces Start clients tiny. Also in the status bar: Clients → Tile alt windows.">
+            <PerfRow label="Tile alt windows" hint="Puts the alt windows in a grid whenever one joins a game; Main and Full quality stay put. Replaces Start clients tiny.">
               <Switch checked={lim.tile_on_launch} onChange={(c) => saveLimits({ tile_on_launch: c })} />
             </PerfRow>
             <PerfRow label="Mute clients on launch" hint="Each alt client is muted in the Windows volume mixer once it has joined a game. Unmute one there.">
               <Switch checked={lim.mute_on_launch} onChange={(c) => saveLimits({ mute_on_launch: c })} />
             </PerfRow>
-            <PerfRow label="CPU limit in the background" hint="Caps each alt client that is not the window in front, as a share of the whole processor. The client in front runs free.">
+            <PerfRow label="CPU limit in the background" hint="Caps background alt clients to a share of the processor. The client in front runs free.">
               <Seg sm value={String(lim.cpu_limit_percent)} options={[["0", "Off"], ["50", "50%"], ["25", "25%"], ["10", "10%"], ["5", "5%"]]} onChange={(v) => saveLimits({ cpu_limit_percent: Number(v) })} />
             </PerfRow>
             <PerfRow label="Efficiency mode in the background" hint="Windows' efficiency mode (lower priority, power-saving cores) for alt clients that are not in front.">
@@ -593,7 +593,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
             <PerfRow label="Trim memory" hint="Pages each alt client's memory out on a schedule; Windows brings back what the client still needs.">
               <Seg sm value={String(lim.trim_every_min)} options={[["0", "Off"], ["5", "5m"], ["15", "15m"], ["30", "30m"], ["60", "60m"]]} onChange={(v) => saveLimits({ trim_every_min: Number(v) })} />
             </PerfRow>
-            <PerfRow label="Bandwidth limit" hint={`A Windows network policy for every Roblox client on this PC (Main included), in kilobits per second. Windows asks for administrator approval to set or remove it; it lasts until removed here or the PC restarts. ${lim.bandwidth_kbps ? `Now ${lim.bandwidth_kbps} kbit/s.` : "Now off."}`}>
+            <PerfRow label="Bandwidth limit" hint={`A Windows network limit for every Roblox client, Main included. Needs admin approval; lasts until removed or a restart. ${lim.bandwidth_kbps ? `Now ${lim.bandwidth_kbps} kbit/s.` : "Now off."}`}>
               <input className="input" type="number" min={64} placeholder="kbit/s" value={bw} onChange={(e) => setBw(e.target.value)} />
               <Btn sm disabled={bwBusy || !(Number(bw) >= 64)} onClick={() => applyBandwidth(Number(bw))}>Apply…</Btn>
               <Btn sm disabled={bwBusy || !lim.bandwidth_kbps} onClick={() => applyBandwidth(0)}>Remove…</Btn>
@@ -609,8 +609,8 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
         <div className="card-b">
           <div className="hint">
             {!v.configured ? (v.unreadable
-                ? "A vault file is there but could not be read (it is damaged, or was made by a newer RAM). It was left alone, and no new vault is set up over it: update RAM, or restore a backup."
-                : "Not set up. Stored cookies let RAM launch, check and open the browser as each account without signing in again.") :
+                ? "A vault file is here but cannot be read (damaged, or from a newer RAM). It is left alone: update RAM or restore a backup."
+                : "Not set up. Cookies let RAM launch and check accounts without signing in again.") :
               v.mode === "none" ? `Not protected: anything that can read RAM's folder can read ${v.cookies === 0 ? "every cookie you store" : v.cookies === 1 ? "the 1 stored cookie" : `all ${v.cookies} stored cookies`}.` :
               v.mode === "hello" ? `Locked to this PC with Windows Hello (TPM key), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.` :
               v.mode === "dpapi" ? `Windows account (DPAPI), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.` :
@@ -647,8 +647,8 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
                     ? "RAM is blurred until you have entered your PIN, then launches never ask again."
                     : "The vault stays locked when RAM starts. Windows Hello asks the first time something needs your cookies: a launch, a sign-in check or copying one. Until then, in-game status and Robux are not refreshed."} />
               )}
-              {v.mode === "hello" && <div className="hint">Unlocked once per start of RAM, or when first needed. Malware with administrator rights can get around it, and a Windows reinstall, a cleared TPM or a reset Windows Hello PIN makes the vault unopenable: keep a password backup (Data → Back up everything).</div>}
-              {v.mode !== "hello" && v.mode !== "none" && v.hello_key_supported && <div className="hint">Locking it to this PC makes a copy of the vault useless elsewhere and stops other programs opening it without a Windows Hello prompt.</div>}
+              {v.mode === "hello" && <div className="hint">Asks once per start of RAM. A Windows reinstall or a reset Hello PIN locks it for good, so keep a backup (Data → Back up everything).</div>}
+              {v.mode !== "hello" && v.mode !== "none" && v.hello_key_supported && <div className="hint">Locked to this PC, a copied vault is useless elsewhere and other programs need Windows Hello to open it.</div>}
               {(v.mode === "password" || v.mode === "hello") && (
                 <div className="kv">
                   <span>Lock after idle (minutes)</span>
@@ -669,7 +669,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
           <div className="row"><Btn onClick={() => setDlg("import")}>Import from AccountData.json…</Btn><Btn onClick={exportNow}>Export AccountData.json…</Btn></div>
           <Toggle checked={exportCookies} onChange={setExportCookies} label="Include cookies in the export (DPAPI-encrypted, this PC only)" />
           <div className="row"><Btn onClick={() => setDlg("backup")}>Back up everything…</Btn><Btn onClick={() => setDlg("restore")}>Restore from a backup…</Btn></div>
-          <div className="hint">A backup is one file with your accounts, settings, cookies and saved passwords, encrypted with a password you choose. It works on any PC.</div>
+          <div className="hint">One password-protected file with your accounts, settings, cookies and passwords. Works on any PC.</div>
           <div className="row"><Btn kind="ghost" onClick={() => api.openDataFolder().catch((e) => toast(String(e), "bad"))}>Open data folder</Btn><span className="hint ellipsis">{snap.data_dir}</span></div>
         </div>
       </section>
@@ -680,7 +680,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
         <div className="card-h">Updates and about</div>
         <div className="card-b">
           <div>RAM {snap.version}{update && update.state !== "dismissed" ? <> — <a href="#" onClick={(e) => { e.preventDefault(); onShowUpdate(); }}>{update.version} is available</a></> : null}</div>
-          <Toggle checked={settings.check_updates} onChange={(c) => saveSettings({ check_updates: c })} label="Check for RAM updates" hint="Asks GitHub Releases after start and every 6 hours. A new version is announced when RAM starts and stays in the sidebar; it is never installed without your click, and its installer must carry RAM's release signature." />
+          <Toggle checked={settings.check_updates} onChange={(c) => saveSettings({ check_updates: c })} label="Check for RAM updates" hint="Checks GitHub at start and every 6 hours. Nothing installs without your click, and only RAM-signed installers." />
           <div className="row"><Btn sm onClick={async () => { setCheckMsg("Checking…"); setCheckMsg(await checkForUpdate(true)); }}>Check now</Btn><span className="hint">{checkMsg}</span></div>
           <div className="row"><Btn sm kind="ghost" onClick={() => api.openUrl(`https://github.com/${snap.github_repo}/releases`).catch(() => {})}>Release notes on GitHub</Btn></div>
           <div className="hint">A rewrite of <b>Roblox Account Manager</b> by ic3w0lf22 (GPL‑3.0). Cookie check and performance model from RoALT (MIT); embedded-browser ideas from alyae (GPL‑3.0); layout cues from niccs' RAM v4 (GPL‑3.0). Not affiliated with Roblox Corporation. See NOTICE.md.</div>

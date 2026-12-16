@@ -4,6 +4,15 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## Unreleased
+
+### Changed
+- **A start for an empty list.** With no accounts yet, the list shows what to do: **Add an account** or **Import from Roblox Account Manager**.
+- **Shorter setting descriptions.** Most are one line now; the details are in the README.
+- **Less in the rows.** The time at the end of a row is gone (it shows only in game, online or in Studio), and the details say "Valid · checked 3h ago" and "last online 24d ago" instead of a bare "24d".
+- **No sign-in reason text.** A signed-out account shows the red **Invalid** mark only; the reason Roblox gave is in the mark's tooltip, not under the name or in the details.
+- **Launch bar.** Saved places, the Place ID and the Job ID sit in one box; **#** opens the Job ID.
+
 ## 1.4.0 (2026-12-15)
 
 ### Changed

@@ -79,8 +79,8 @@ auto-updater verifies every update against RAM's own release signature.
   cookie, password, `username:password`), Paste cookie, Set as Main,
   Favorite, Full quality, Groups (new group, move, no group), Sort, Remove.
 - **Launch.** Type a **Place ID** (Rogue Lineage is pre-filled; the bar shows
-  the place's name) and optional **Job ID**, tick accounts, press **Join
-  Server**. Or type a **username**, **user ID** or profile link and
+  the place's name), tick accounts, press **Join Server**. The **#** button
+  next to it adds a **Job ID** for one exact server. Or type a **username**, **user ID** or profile link and
   **Follow** them into their game (Tab completes one of your own accounts). Follow first asks Roblox whether
   they are in a game your accounts may join, and launches nothing when they
   are offline or their joins are off.

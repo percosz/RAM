@@ -41,7 +41,7 @@
    is narrower than their minimum, then a full-width hint line. */
 .launchbar { grid-column: 1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px 8px; border-top: 1px solid var(--border); background: var(--surface); min-width: 0; }
 .launchbar .lgroup { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.launchbar .lgroup:first-child { flex: 3 1 360px; }   /* explicit bases: an auto basis would use the inputs' intrinsic width */
+.launchbar .lgroup:first-child { flex: 3 1 290px; }   /* explicit bases: an auto basis would use the inputs' intrinsic width */
 .launchbar .lgroup:nth-child(2) { flex: 2 1 230px; }
 .launchbar .lhint { flex: 1 1 100%; font-size: 12px; min-height: 16px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launchbar .input.place { flex: 0 1 112px; min-width: 112px; }   /* a 10-digit place id */
@@ -253,3 +253,19 @@
 .tour-dots i.done { background: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .tour-dots i.on { width: 24px; background: var(--accent); }
 .tour-foot { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+
+/* The empty list: what to do first. */
+.empty .welcome { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 420px; }
+.empty .welcome > b { font-size: 16px; }
+.empty .welcome-ic { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; background: var(--accent-wash); color: var(--accent); margin-bottom: 6px; }
+.empty .welcome-ic svg { width: 26px; height: 26px; }
+
+/* The launch bar's place box: saved places, the ID and the Job ID in one field. */
+.launchbar .igroup { display: flex; align-items: center; flex: 1 1 auto; min-width: 150px; padding: 0 3px; gap: 2px; }
+.launchbar .igroup:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.launchbar .igroup .input, .launchbar .igroup .input:focus, .launchbar .igroup .input:focus-visible { outline: none; border: 0; background: transparent; box-shadow: none; height: 100%; padding: 0 6px; }
+.launchbar .igroup .input.place { flex: 1 1 96px; min-width: 96px; }
+.launchbar .igroup .input.job, .launchbar .igroup .input.job:focus { flex: 2 1 120px; min-width: 80px; border-left: 1px solid var(--border); border-radius: 0; }
+.launchbar .igroup .btn { height: 24px; width: 26px; border: 0; background: transparent; color: var(--muted); }
+.launchbar .igroup .btn:hover { background: var(--hover); color: var(--text); }
+.launchbar .igroup .btn svg { width: 14px; height: 14px; }
