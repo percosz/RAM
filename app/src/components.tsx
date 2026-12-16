@@ -71,18 +71,20 @@ export function Avatar({ name, seed, lg, src }: { name: string; seed: number; lg
   );
 }
 
-export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+/** `fixed`: no close button, and Escape or a click outside do nothing (a choice has to be made). */
+export function Modal({ title, onClose, children, footer, wide, fixed }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; fixed?: boolean }) {
   useEffect(() => {
+    if (fixed) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, fixed]);
   return (
-    <div className="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="backdrop" onMouseDown={(e) => { if (!fixed && e.target === e.currentTarget) onClose(); }}>
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-h row">
           <span className="grow">{title}</span>
-          <Btn kind="ghost" icon sm onClick={onClose} aria-label="Close"><X /></Btn>
+          {!fixed && <Btn kind="ghost" icon sm onClick={onClose} aria-label="Close"><X /></Btn>}
         </div>
         <div className="modal-b">{children}</div>
         {footer && <div className="modal-f">{footer}</div>}

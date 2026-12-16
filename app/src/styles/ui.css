@@ -89,6 +89,18 @@
 .table tbody tr.main td:first-child { color: var(--accent); }
 
 .empty { display: grid; place-items: center; height: 100%; color: var(--muted); text-align: center; padding: 24px; }
+/* A choice card (the vault setup). */
+.opts { display: flex; flex-direction: column; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; background: transparent; color: var(--text); text-align: left; font: inherit; width: 100%; }
+.opt:hover { background: var(--hover); }
+.opt.active { border-color: var(--accent); background: var(--accent-wash); }
+.opt.risky.active { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.opt .dotsel { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 2px solid var(--muted); }
+.opt.active .dotsel { border-color: var(--accent); background: radial-gradient(var(--accent) 0 3px, transparent 3.5px); }
+.opt.risky.active .dotsel { border-color: var(--bad); background: radial-gradient(var(--bad) 0 3px, transparent 3.5px); }
+.opt .tag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.opt .tag.good { color: var(--good); }
+.opt .tag.bad { color: var(--bad); }
 .gate { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--warn-wash); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .dot.pulse { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }

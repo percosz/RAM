@@ -11,6 +11,7 @@ pub mod fakes;
 pub mod import;
 pub mod import_cookies;
 pub mod links;
+pub mod lock_holders;
 pub mod model;
 pub mod oauth;
 pub mod perf;

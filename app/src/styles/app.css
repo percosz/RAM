@@ -130,6 +130,19 @@
    filled, and the cards stayed narrow.) */
 .settings { padding: 18px 22px; overflow: auto; display: grid; grid-template-columns: minmax(0, 860px); justify-content: center; gap: 16px; align-content: start; }
 .settings .card { display: flex; flex-direction: column; }
+/* One page: each section has a heading, and jumps land below the search. */
+.set-sec { display: flex; flex-direction: column; gap: 16px; scroll-margin-top: 74px; }
+.set-sec + .set-sec { margin-top: 14px; }
+.set-h { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
+.set-h svg { width: 18px; height: 18px; color: var(--accent); }
+.set-search { position: sticky; top: -18px; z-index: 5; margin: -18px -22px 0; padding: 14px 22px 12px; background: var(--bg); display: flex; align-items: center; gap: 8px; box-shadow: 0 10px 14px -12px rgba(0, 0, 0, .55); }
+.set-search > svg { position: absolute; left: 33px; width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+.set-search .input { flex: 1; padding-left: 34px; }
+.set-clear { position: absolute; right: 30px; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); cursor: pointer; }
+.set-clear:hover { background: var(--hover); color: var(--text); }
+.set-clear svg { width: 14px; height: 14px; }
+.set-none { padding: 24px 4px; }
+.s-hide { display: none !important; }
 .settings .card.wide { grid-column: 1 / -1; }
 .settings .card-b { display: flex; flex-direction: column; gap: 12px; }
 /* As many tiles per row as fit, so they never spill out of the card. */

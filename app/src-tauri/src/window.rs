@@ -188,7 +188,7 @@ pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             // arrive without a size change.
             park(window.app_handle(), false);
         }
-        set_low_memory(window.app_handle(), !*focused || minimized);
+        set_low_memory(window.app_handle(), want_low(!*focused || minimized));
         return;
     }
     let tauri::WindowEvent::Resized(size) = event else { return };
@@ -196,7 +196,7 @@ pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     park(window.app_handle(), minimized);
     if minimized {
         let _ = BACKGROUND_SINCE.compare_exchange(0, unix_now(), Ordering::SeqCst, Ordering::SeqCst);
-        set_low_memory(window.app_handle(), true);
+        set_low_memory(window.app_handle(), want_low(true));
     }
     if minimized || window.is_maximized().unwrap_or(false) {
         return;
@@ -233,6 +233,20 @@ fn park(app: &AppHandle, parked: bool) {
             let _ = webview.controller().SetIsVisible(!parked);
         });
     }
+}
+
+/// Whether WebView2 should be in its low-memory mode: only while RAM is out
+/// of front, and not while accounts are launching or for a while after (the
+/// mode trims the engine, and new clients would take what it frees).
+fn want_low(out_of_front: bool) -> bool {
+    out_of_front && crate::cmd_launch::launch_quiet_secs().is_some_and(|s| s >= crate::cmd_diag::TRIM_AFTER_LAUNCH_SECS)
+}
+
+/// Called by the watcher every couple of seconds: switches the low-memory
+/// mode on once a launch has settled, or off when one starts while RAM is
+/// out of front. Does nothing when the mode is already right.
+pub fn keep_memory_level(app: &AppHandle) {
+    set_low_memory(app, want_low(background_secs().is_some()));
 }
 
 /// Asks WebView2 to keep its memory use low (its own caches and a one-time

@@ -19,6 +19,11 @@
 //!   password through Argon2id (memory-hard). The vault locks itself after a
 //!   period of inactivity and must be unlocked with the password. A one-time
 //!   recovery code can also unwrap the DEK, in case the password is lost.
+//! - **No protection.** The DEK is kept in the vault file as it is, for
+//!   people who chose not to protect their cookies. Anyone who can read the
+//!   file can read the cookies; it opens by itself and can be protected
+//!   later without losing anything (see [`Vault::protect_plain_dpapi`],
+//!   [`Vault::protect_plain_password`] and [`Vault::convert_to_hello`]).
 //!
 //! The DEK lives in memory only while unlocked and is zeroized on lock. The
 //! raw cookies never touch the plaintext store or the log. Revealing or
@@ -152,11 +157,13 @@ impl std::error::Error for VaultError {}
 pub type Result<T> = std::result::Result<T, VaultError>;
 
 /// The newest vault file format this build reads. A Windows Hello vault is
-/// written as version 2 (older builds then say "newer version" instead of
-/// "damaged"); DPAPI and master-password vaults stay version 1, so an older
-/// build still opens them.
-pub const VAULT_VERSION: u32 = 2;
+/// written as version 2 and an unprotected one as version 3 (older builds
+/// then say "newer version" instead of "damaged"); DPAPI and
+/// master-password vaults stay version 1, so an older build still opens
+/// them.
+pub const VAULT_VERSION: u32 = 3;
 const HELLO_VERSION: u32 = 2;
+const PLAIN_VERSION: u32 = 3;
 const CLASSIC_VERSION: u32 = 1;
 /// Bytes of the random challenge the Windows Hello key signs.
 pub const HELLO_CHALLENGE_LEN: usize = 32;
@@ -179,11 +186,14 @@ pub enum VaultMode {
     MasterPassword,
     /// Locked to this PC's Windows Hello key.
     Hello,
+    /// Not protected: the key sits in the file as it is.
+    Plain,
 }
 
 fn version_for(mode: VaultMode) -> u32 {
     match mode {
         VaultMode::Hello => HELLO_VERSION,
+        VaultMode::Plain => PLAIN_VERSION,
         VaultMode::Dpapi | VaultMode::MasterPassword => CLASSIC_VERSION,
     }
 }
@@ -239,6 +249,9 @@ struct VaultFile {
     /// key while a vault is being converted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dek_hello: Option<HelloWrapped>,
+    /// The DEK itself, hex (no-protection mode only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dek_plain: Option<String>,
     /// Seconds of inactivity before auto-lock. 0 never locks.
     #[serde(default)]
     auto_lock_secs: u32,
@@ -298,6 +311,27 @@ impl Vault {
         self.file.is_some()
     }
 
+    /// A vault file is on disk but was not loaded (damaged, or made by a
+    /// newer RAM). Setting up a new vault over it is refused, so its
+    /// cookies are never overwritten.
+    pub fn is_unreadable(&self) -> bool {
+        self.file.is_none() && self.path.exists()
+    }
+
+    /// Refuses to set up when a vault exists, loaded or not.
+    fn ensure_new(&self) -> Result<()> {
+        if self.is_configured() {
+            return Err(VaultError::AlreadyConfigured);
+        }
+        if self.is_unreadable() {
+            return Err(VaultError::Io(format!(
+                "{} is already there but could not be read, so it was left alone. Move it away first if you want a new vault",
+                self.path.display()
+            )));
+        }
+        Ok(())
+    }
+
     pub fn mode(&self) -> Option<VaultMode> {
         self.file.as_ref().map(|f| f.mode)
     }
@@ -343,9 +377,7 @@ impl Vault {
 
     /// Creates a DPAPI-protected vault and leaves it unlocked.
     pub fn setup_dpapi(&mut self, entropy: &dyn Entropy, protector: &dyn Protector, auto_lock_secs: u32) -> Result<()> {
-        if self.is_configured() {
-            return Err(VaultError::AlreadyConfigured);
-        }
+        self.ensure_new()?;
         let dek = random_key(entropy);
         let protected = protector.protect(&dek).map_err(VaultError::Protector)?;
         self.file = Some(VaultFile {
@@ -356,6 +388,7 @@ impl Vault {
             dek_password: None,
             dek_recovery: None,
             dek_hello: None,
+            dek_plain: None,
             auto_lock_secs,
             require_hello_reveal: true,
             secrets: BTreeMap::new(),
@@ -374,9 +407,7 @@ impl Vault {
         entropy: &dyn Entropy,
         auto_lock_secs: u32,
     ) -> Result<RecoveryCode> {
-        if self.is_configured() {
-            return Err(VaultError::AlreadyConfigured);
-        }
+        self.ensure_new()?;
         let dek = random_key(entropy);
         let kdf = Kdf::default();
         let dek_password = wrap(&dek, password.as_bytes(), &kdf, entropy)?;
@@ -390,6 +421,7 @@ impl Vault {
             dek_password: Some(dek_password),
             dek_recovery: Some(dek_recovery),
             dek_hello: None,
+            dek_plain: None,
             auto_lock_secs,
             require_hello_reveal: true,
             secrets: BTreeMap::new(),
@@ -404,9 +436,7 @@ impl Vault {
     /// unlocked. `challenge` and `key` come from [`new_hello_challenge`] and
     /// [`hello_key_checked`] (signed twice, outside any lock).
     pub fn setup_hello(&mut self, challenge: &[u8], key: &[u8; KEY_LEN], entropy: &dyn Entropy, auto_lock_secs: u32) -> Result<()> {
-        if self.is_configured() {
-            return Err(VaultError::AlreadyConfigured);
-        }
+        self.ensure_new()?;
         let dek = random_key(entropy);
         let dek_hello = hello_wrap(&dek, challenge, key, entropy)?;
         self.file = Some(VaultFile {
@@ -417,6 +447,7 @@ impl Vault {
             dek_password: None,
             dek_recovery: None,
             dek_hello: Some(dek_hello),
+            dek_plain: None,
             auto_lock_secs,
             require_hello_reveal: true,
             secrets: BTreeMap::new(),
@@ -424,6 +455,86 @@ impl Vault {
         });
         self.dek = Some(Zeroizing::new(dek));
         self.save()?;
+        Ok(())
+    }
+
+    /// Creates an unprotected vault and leaves it unlocked: the cookies are
+    /// still sealed, but with a key kept beside them in the same file.
+    pub fn setup_plain(&mut self, entropy: &dyn Entropy) -> Result<()> {
+        self.ensure_new()?;
+        let dek = random_key(entropy);
+        self.file = Some(VaultFile {
+            version: version_for(VaultMode::Plain),
+            mode: VaultMode::Plain,
+            kdf: Kdf::default(),
+            dek_dpapi: None,
+            dek_password: None,
+            dek_recovery: None,
+            dek_hello: None,
+            dek_plain: Some(to_hex(&dek)),
+            auto_lock_secs: 0,
+            require_hello_reveal: true,
+            secrets: BTreeMap::new(),
+            passwords: BTreeMap::new(),
+        });
+        self.dek = Some(Zeroizing::new(dek));
+        self.save()?;
+        Ok(())
+    }
+
+    /// Protects an unprotected vault with the Windows account (DPAPI),
+    /// keeping every cookie (the DEK does not change). The new key is
+    /// checked before the file is rewritten; a failure leaves it as it was.
+    pub fn protect_plain_dpapi(&mut self, protector: &dyn Protector) -> Result<()> {
+        let dek = self.plain_dek()?;
+        let protected = protector.protect(dek.as_slice()).map_err(VaultError::Protector)?;
+        let back = protector.unprotect(&protected).map_err(VaultError::Protector)?;
+        if back.as_slice() != dek.as_slice() {
+            return Err(VaultError::Protector("the protected key did not read back".into()));
+        }
+        self.replace_plain(VaultMode::Dpapi, |f| f.dek_dpapi = Some(to_hex(&protected)))
+    }
+
+    /// Protects an unprotected vault with a master password and returns the
+    /// one-time recovery code. Every cookie is kept.
+    pub fn protect_plain_password(&mut self, password: &str, entropy: &dyn Entropy) -> Result<RecoveryCode> {
+        let dek = self.plain_dek()?;
+        let kdf = Kdf::default();
+        let dek_password = wrap(&dek, password.as_bytes(), &kdf, entropy)?;
+        let recovery = RecoveryCode::generate(entropy);
+        let dek_recovery = wrap(&dek, recovery.canonical().as_bytes(), &kdf, entropy)?;
+        self.replace_plain(VaultMode::MasterPassword, |f| {
+            f.kdf = kdf;
+            f.dek_password = Some(dek_password);
+            f.dek_recovery = Some(dek_recovery);
+            f.auto_lock_secs = 15 * 60;
+        })?;
+        Ok(recovery)
+    }
+
+    /// The open DEK of an unprotected vault.
+    fn plain_dek(&self) -> Result<Zeroizing<[u8; DEK_LEN]>> {
+        let file = self.file.as_ref().ok_or(VaultError::NotConfigured)?;
+        if file.mode != VaultMode::Plain {
+            return Err(VaultError::WrongMode);
+        }
+        self.dek.clone().ok_or(VaultError::Locked)
+    }
+
+    /// Rewrites an unprotected vault in `mode`, without its open key. The
+    /// file is written atomically, so it is either the old one or the new.
+    fn replace_plain(&mut self, mode: VaultMode, set: impl FnOnce(&mut VaultFile)) -> Result<()> {
+        let original = self.file.clone().ok_or(VaultError::NotConfigured)?;
+        let mut next = original.clone();
+        set(&mut next);
+        next.mode = mode;
+        next.version = version_for(mode);
+        next.dek_plain = None;
+        self.file = Some(next);
+        if let Err(e) = self.save() {
+            self.file = Some(original);
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -472,8 +583,9 @@ impl Vault {
         }
     }
 
-    /// Converts an unlocked DPAPI or master-password vault to a Windows Hello
-    /// vault, keeping every cookie and password (the DEK does not change).
+    /// Converts an unlocked DPAPI, master-password or unprotected vault to a
+    /// Windows Hello vault, keeping every cookie and password (the DEK does
+    /// not change).
     ///
     /// `key` must come from [`hello_key_checked`] over `challenge`: two
     /// signatures that agreed. In order:
@@ -516,6 +628,7 @@ impl Vault {
         done.dek_dpapi = None;
         done.dek_password = None;
         done.dek_recovery = None;
+        done.dek_plain = None;
         self.file = Some(done);
         let finished = self.save().and_then(|_| self.check_on_disk(&VaultMode::Hello, &dek, key));
         if let Err(e) = finished {
@@ -578,6 +691,17 @@ impl Vault {
         self.set_dek(dek, now)
     }
 
+    /// Opens an unprotected vault (no prompt, nothing to check).
+    pub fn unlock_plain(&mut self, now: i64) -> Result<()> {
+        let file = self.file.as_ref().ok_or(VaultError::NotConfigured)?;
+        if file.mode != VaultMode::Plain {
+            return Err(VaultError::WrongMode);
+        }
+        let hex = file.dek_plain.as_ref().ok_or(VaultError::Corrupt("missing key".into()))?;
+        let dek = from_hex(hex)?;
+        self.set_dek(dek, now)
+    }
+
     pub fn unlock_password(&mut self, password: &str, now: i64) -> Result<()> {
         let file = self.file.as_ref().ok_or(VaultError::NotConfigured)?;
         if file.mode != VaultMode::MasterPassword {
@@ -590,7 +714,7 @@ impl Vault {
 
     pub fn unlock_recovery(&mut self, code: &str, now: i64) -> Result<()> {
         let file = self.file.as_ref().ok_or(VaultError::NotConfigured)?;
-        if file.mode == VaultMode::Hello {
+        if matches!(file.mode, VaultMode::Hello | VaultMode::Plain) {
             return Err(VaultError::WrongMode);
         }
         let wrapped = file.dek_recovery.as_ref().ok_or(VaultError::WrongRecoveryCode)?;
@@ -1496,7 +1620,7 @@ mod tests {
         let mut newer = json.clone();
         newer["version"] = serde_json::json!(VAULT_VERSION + 1);
         std::fs::write(&path, serde_json::to_vec(&newer).unwrap()).unwrap();
-        assert!(matches!(Vault::open(&path), Err(VaultError::NewerVersion(3))));
+        assert!(matches!(Vault::open(&path), Err(VaultError::NewerVersion(4))));
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1536,5 +1660,88 @@ mod tests {
         assert_eq!(hello.prompts.get(), 0);
         assert_eq!(v.hello_challenge(), None);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn an_unprotected_vault_opens_by_itself_and_can_be_protected_later() {
+        let (e, p) = (SeqEntropy::new(), XorProtector);
+        // No protection: sealed cookies, open key beside them, newer format.
+        let path = temp("plain");
+        let mut v = Vault::open(&path).unwrap();
+        v.setup_plain(&e).unwrap();
+        assert_eq!(v.mode(), Some(VaultMode::Plain));
+        assert!(v.is_unlocked());
+        v.set_secret(4, COOKIE, &e, 0).unwrap();
+        v.set_password(4, "pw-PLAINTEXT", &e, 0).unwrap();
+        let disk = std::fs::read_to_string(&path).unwrap();
+        assert!(!disk.contains("SECRETCOOKIEVALUE") && disk.contains("dek_plain") && disk.contains("\"version\": 3"));
+        let mut v2 = Vault::open(&path).unwrap();
+        assert!(!v2.is_unlocked());
+        assert_eq!(v2.unlock_dpapi(&p, 0), Err(VaultError::WrongMode));
+        assert_eq!(v2.unlock_recovery("AAAA", 0), Err(VaultError::WrongMode));
+        v2.unlock_plain(0).unwrap();
+        assert_eq!(v2.secret(4).unwrap().unwrap().as_str(), COOKIE);
+
+        // Protecting it with the Windows account keeps every cookie and drops the open key.
+        v2.protect_plain_dpapi(&p).unwrap();
+        assert_eq!(v2.mode(), Some(VaultMode::Dpapi));
+        let disk = std::fs::read_to_string(&path).unwrap();
+        assert!(!disk.contains("dek_plain") && disk.contains("\"version\": 1"));
+        let mut v3 = Vault::open(&path).unwrap();
+        assert_eq!(v3.unlock_plain(0), Err(VaultError::WrongMode));
+        v3.unlock_dpapi(&p, 0).unwrap();
+        assert_eq!(v3.secret(4).unwrap().unwrap().as_str(), COOKIE);
+        assert_eq!(v3.password(4).unwrap().unwrap().as_str(), "pw-PLAINTEXT");
+        // Only an unprotected vault can be protected this way.
+        assert_eq!(v3.protect_plain_dpapi(&p), Err(VaultError::WrongMode));
+        let _ = std::fs::remove_file(&path);
+
+        // Or with a master password, with a recovery code that works.
+        let path = temp("plain-pw");
+        let mut v = Vault::open(&path).unwrap();
+        v.setup_plain(&e).unwrap();
+        v.set_secret(5, COOKIE, &e, 0).unwrap();
+        let code = v.protect_plain_password("correct horse", &e).unwrap();
+        assert_eq!(v.mode(), Some(VaultMode::MasterPassword));
+        assert_eq!(v.auto_lock_secs(), 15 * 60);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("dek_plain"));
+        let mut v2 = Vault::open(&path).unwrap();
+        v2.unlock_password("correct horse", 0).unwrap();
+        assert_eq!(v2.secret(5).unwrap().unwrap().as_str(), COOKIE);
+        let mut v3 = Vault::open(&path).unwrap();
+        v3.unlock_recovery(code.display(), 0).unwrap();
+        assert_eq!(v3.secret(5).unwrap().unwrap().as_str(), COOKIE);
+        let _ = std::fs::remove_file(&path);
+
+        // Or locked to Windows Hello, which also drops the open key.
+        let path = temp("plain-hello");
+        let hello = FakeHello::new(7);
+        let mut v = Vault::open(&path).unwrap();
+        v.setup_plain(&e).unwrap();
+        v.set_secret(6, COOKIE, &e, 0).unwrap();
+        v.convert_to_hello_with(&hello, &e, 0).unwrap();
+        assert_eq!(v.mode(), Some(VaultMode::Hello));
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("dek_plain"));
+        let mut v2 = Vault::open(&path).unwrap();
+        v2.unlock_hello(&hello, 0).unwrap();
+        assert_eq!(v2.secret(6).unwrap().unwrap().as_str(), COOKIE);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn an_older_build_reads_the_unprotected_format_as_newer() {
+        // VAULT_VERSION moved to 3 for it; versions above stay refused.
+        let path = temp("plain-newer");
+        std::fs::write(&path, br#"{"version":4,"mode":"plain"}"#).unwrap();
+        assert!(matches!(Vault::open(&path), Err(VaultError::NewerVersion(4))));
+        // The app then holds an empty vault at that path: setting one up
+        // over the file is refused, and the file is left as it was.
+        let mut empty = Vault::new_unconfigured(&path);
+        assert!(empty.is_unreadable());
+        assert!(matches!(empty.setup_plain(&SeqEntropy::new()), Err(VaultError::Io(_))));
+        assert!(matches!(empty.setup_dpapi(&SeqEntropy::new(), &XorProtector, 0), Err(VaultError::Io(_))));
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"version":4,"mode":"plain"}"#);
+        let _ = std::fs::remove_file(&path);
+        assert!(!empty.is_unreadable());
     }
 }

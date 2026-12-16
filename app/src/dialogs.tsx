@@ -99,7 +99,7 @@ export function VaultGate({ children, what }: { children: ReactNode; what: strin
   if (!v.configured) {
     return (
       <div className="gate">
-        <p style={{ margin: 0 }}><b>Set up the cookie vault first.</b> {what} are encrypted at rest and never written to the plain data file.</p>
+        <p style={{ margin: 0 }}><b>Set up the cookie vault first.</b> {what} are kept in it, never in the plain data file.</p>
         {v.hello_key_supported ? (
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <Btn kind="primary" disabled={busy} onClick={async () => { setBusy(true); try { await api.vaultSetupHello(); await refresh(); toast("Vault ready, locked to this PC with Windows Hello.", "good"); } catch (e) { const t = errText(e); if (t !== "Cancelled.") toast(t, "bad"); } finally { setBusy(false); } }}>{busy ? "Waiting for Windows Hello…" : "Protect with Windows Hello"}</Btn>
@@ -126,7 +126,7 @@ export function VaultGate({ children, what }: { children: ReactNode; what: strin
   return <>{children}</>;
 }
 
-type AddTab = "signin" | "cookie" | "many";
+type AddTab = "signin" | "cookie" | "many" | "import";
 
 /** RoALT-style Add account: sign in with Roblox in your own browser, paste
  *  a cookie, or paste many at once. The username comes from Roblox. */
@@ -216,12 +216,19 @@ export function AddAccountDialog({ onClose, onImport }: { onClose: () => void; o
         {tab === "cookie" && <Btn kind="primary" onClick={submitCookie} disabled={busy || cookie.trim().length < 32}>Add</Btn>}
         {tab === "many" && <Btn kind="primary" onClick={submitMany} disabled={busy || queueRunning || !many.trim()}>{busy && progress ? `Importing ${progress.done} of ${progress.total}…` : "Import"}</Btn>}
       </>}>
-      <p className="muted" style={{ margin: 0 }}>Cookies are encrypted and stay on this PC. RAM asks Roblox whose session it is, so you never type the username.</p>
+      <p className="muted" style={{ margin: 0 }}>{snap?.vault.mode === "none" ? "Cookies stay on this PC (not protected: Settings → Security)." : "Cookies are encrypted and stay on this PC."} RAM asks Roblox whose session it is, so you never type the username.</p>
       <div className="seg">
         <button type="button" className={tab === "signin" ? "active" : ""} onClick={() => setTab("signin")}>Sign in with Roblox</button>
         <button type="button" className={tab === "cookie" ? "active" : ""} onClick={() => setTab("cookie")}>Paste a cookie</button>
         <button type="button" className={tab === "many" ? "active" : ""} onClick={() => setTab("many")}>Add many at once</button>
+        <button type="button" className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>From Roblox Account Manager</button>
       </div>
+      {tab === "import" ? (
+        <>
+          <p className="muted" style={{ margin: 0 }}>Moving over from Roblox Account Manager? RAM finds its <span className="mono">AccountData.json</span> on this PC, shows you what it will add, and moves the cookies into the vault. The file is only read, never changed.</p>
+          <div><Btn kind="primary" onClick={() => { onClose(); onImport(); }}><Download />Find AccountData.json…</Btn></div>
+        </>
+      ) : (
       <VaultGate what="Cookies">
         {tab === "signin" && (
           <>
@@ -265,10 +272,6 @@ export function AddAccountDialog({ onClose, onImport }: { onClose: () => void; o
                 {queueLog.length > 0 && <ul className="hint" style={{ margin: 0, paddingLeft: 18, maxHeight: 96, overflow: "auto" }}>{queueLog.map((l, i) => <li key={i}>{l}</li>)}</ul>}
               </div>
             )}
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <Btn onClick={() => { onClose(); onImport(); }}><Download />Import from Roblox Account Manager…</Btn>
-              <span className="hint">Its AccountData.json, with its cookies moved into the vault.</span>
-            </div>
             {result && (
               <div className="hint">
                 {result.added} added, {result.refreshed} refreshed, {result.repeated} repeated, {result.failed} failed{result.queued ? `, ${result.queued} queued for sign-in` : ""}.
@@ -278,6 +281,7 @@ export function AddAccountDialog({ onClose, onImport }: { onClose: () => void; o
           </>
         )}
       </VaultGate>
+      )}
       {err && <div className="bad">{err}</div>}
     </Modal>
   );
@@ -313,48 +317,85 @@ export function RevealCookieDialog({ id, name, needPassword, onClose, what = "co
   );
 }
 
-export function VaultSetupDialog({ onClose }: { onClose: () => void }) {
+type VaultChoice = "hello" | "dpapi" | "password" | "none";
+
+/** Sets up the cookie vault, or protects one that was set up with no
+ *  protection (every cookie is kept). `required` is the first-run version:
+ *  it opens by itself before anything else and only closes with a choice. */
+export function VaultSetupDialog({ onClose, required }: { onClose: () => void; required?: boolean }) {
   const { refresh, toast, snap } = useApp();
   const helloOk = !!snap?.vault.hello_key_supported;
-  const [mode, setMode] = useState<"hello" | "dpapi" | "password">(helloOk ? "hello" : "dpapi");
+  const protecting = snap?.vault.mode === "none";
+  const [mode, setMode] = useState<VaultChoice>(helloOk ? "hello" : "dpapi");
   const [pw, setPw] = useState(""); const [pw2, setPw2] = useState("");
+  const [understood, setUnderstood] = useState(false);
   const [recovery, setRecovery] = useState<string | null>(null);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const finish = async (msg: string, tone: "good" | "warn" = "good") => { toast(msg, tone); await refresh(); onClose(); };
   const submit = async () => {
+    setErr("");
+    if (mode === "password" && pw !== pw2) { setErr("The passwords do not match."); return; }
+    setBusy(true);
     try {
       if (mode === "hello") {
-        setBusy(true);
-        try { await api.vaultSetupHello(); } finally { setBusy(false); }
-        toast("Vault ready, locked to this PC with Windows Hello.", "good"); await refresh(); onClose(); return;
+        if (protecting) await api.vaultLockToHello(); else await api.vaultSetupHello();
+        await finish("Vault ready, locked to this PC with Windows Hello.");
+      } else if (mode === "dpapi") {
+        if (protecting) await api.vaultProtect("dpapi"); else await api.vaultSetupDpapi();
+        await finish("Vault ready, protected by your Windows account.");
+      } else if (mode === "none") {
+        await api.vaultSetupPlain();
+        await finish("Cookies are kept without protection. You can protect them any time in Settings → Security.", "warn");
+      } else {
+        setRecovery(protecting ? await api.vaultProtect("password", pw) : await api.vaultSetupPassword(pw));
+        await refresh();
       }
-      if (mode === "dpapi") { await api.vaultSetupDpapi(); toast("Vault ready (Windows account).", "good"); await refresh(); onClose(); return; }
-      if (pw !== pw2) { setErr("The passwords do not match."); return; }
-      const code = await api.vaultSetupPassword(pw);
-      setRecovery(code); await refresh();
-    } catch (e) { setErr(errText(e)); }
+    } catch (e) {
+      const t = errText(e);
+      setErr(t === "Cancelled." ? "Windows Hello was cancelled. Try again, or pick another way." : t);
+    } finally { setBusy(false); }
   };
   if (recovery) return (
-    <Modal title="Recovery code" onClose={onClose} footer={<Btn kind="primary" onClick={async () => { await writeText(recovery); onClose(); }}>Copy and close</Btn>}>
+    <Modal title="Recovery code" fixed={required} onClose={onClose} footer={<Btn kind="primary" onClick={async () => { await writeText(recovery); onClose(); }}>Copy and close</Btn>}>
       <p style={{ margin: 0 }}>Save this somewhere safe. It is the <b>only</b> way to unlock the vault if you forget the master password, and it is shown once.</p>
       <div className="mono" style={{ fontSize: 18, letterSpacing: ".04em", padding: "10px 12px", background: "var(--surface-2)", borderRadius: "var(--radius-sm)", userSelect: "text" }}>{recovery}</div>
     </Modal>
   );
+  const choices: Array<{ id: VaultChoice; title: string; tag?: [string, string]; text: string }> = [
+    ...(helloOk ? [{ id: "hello" as const, title: "Windows Hello", tag: ["Recommended", "good"] as [string, string], text: "Locked to a key in this PC's security chip: a copy of the vault is useless anywhere else, and no password opens it. Windows Hello asks once each time RAM starts (a few times now, to make the key). If Windows is reinstalled or the PIN is reset, only a backup gets the cookies back." }] : []),
+    { id: "dpapi", title: "Windows account", tag: helloOk ? ["No prompts", ""] : ["Recommended", "good"], text: "Opens by itself for your Windows user and cannot be read on any other PC or Windows account. Nothing to type, ever." },
+    { id: "password", title: "Master password", text: "You type a password to open it, and it locks itself after 15 minutes idle. You get a one-time recovery code in case you forget it." },
+    ...(protecting ? [] : [{ id: "none" as const, title: "No protection", tag: ["Not recommended", "bad"] as [string, string], text: "No prompts and nothing to remember, but the cookies are not protected at all." }]),
+  ];
+  const ready = !busy && (mode !== "password" || pw.length >= 8) && (mode !== "none" || understood);
   return (
-    <Modal title="Set up cookie vault" onClose={busy ? () => {} : onClose} footer={<><Btn onClick={onClose} disabled={busy}>Cancel</Btn><Btn kind="primary" onClick={submit} disabled={busy || (mode === "password" && pw.length < 8)}>{busy ? "Waiting for Windows Hello…" : "Set up"}</Btn></>}>
-      <div className="row" style={{ gap: 6 }}>
-        {helloOk && <Btn kind={mode === "hello" ? "primary" : undefined} onClick={() => setMode("hello")}>Windows Hello</Btn>}
-        <Btn kind={mode === "dpapi" ? "primary" : undefined} onClick={() => setMode("dpapi")}>Windows account</Btn>
-        <Btn kind={mode === "password" ? "primary" : undefined} onClick={() => setMode("password")}>Master password</Btn>
+    <Modal wide title={required ? "Welcome to RAM: how should your cookies be kept?" : protecting ? "Protect the cookie vault" : "Set up cookie vault"} fixed={required || busy} onClose={busy ? () => {} : onClose}
+      footer={<>
+        {!required && <Btn onClick={onClose} disabled={busy}>Cancel</Btn>}
+        <Btn kind={mode === "none" ? "danger" : "primary"} onClick={submit} disabled={!ready}>{busy ? (mode === "hello" ? "Waiting for Windows Hello…" : "Setting up…") : mode === "none" ? "Continue without protection" : required ? "Continue" : protecting ? "Protect" : "Set up"}</Btn>
+      </>}>
+      <p className="muted" style={{ margin: 0 }}>{protecting
+        ? "The vault is not protected yet. Pick how to protect it; every stored cookie and password is kept."
+        : "RAM keeps each account's sign-in cookie so it can launch, check and open accounts without you signing in again. Pick how those cookies are kept before you add or import accounts. You can change it later in Settings → Security."}</p>
+      <div className="opts" role="radiogroup">
+        {choices.map((c) => (
+          <button type="button" key={c.id} role="radio" aria-checked={mode === c.id} className={`opt ${mode === c.id ? "active" : ""} ${c.id === "none" ? "risky" : ""}`} onClick={() => { setMode(c.id); setErr(""); }} disabled={busy}>
+            <span className="dotsel" />
+            <span className="grow"><b>{c.title}</b>{c.tag && <span className={`tag ${c.tag[1]}`}>{c.tag[0]}</span>}<br /><span className="muted" style={{ fontSize: 12.5 }}>{c.text}</span></span>
+          </button>
+        ))}
       </div>
-      {mode === "hello" ? (
-        <p className="muted" style={{ margin: 0 }}>Locked to a Windows Hello key kept in this PC's security chip: a copy of the vault is useless anywhere else, and no password opens it. RAM asks for Windows Hello once each time it starts (a few times now, to make and check the key). If Windows is reinstalled or the PIN is reset, only a backup gets the cookies back.</p>
-      ) : mode === "dpapi" ? (
-        <p className="muted" style={{ margin: 0 }}>Protected with Windows data protection (DPAPI): unlocks automatically for your Windows user and is unreadable on any other PC or account. Reveal/copy still ask for Windows Hello when available.</p>
-      ) : <>
-        <p className="muted" style={{ margin: 0 }}>Argon2id + AES‑256‑GCM. The vault locks after 15 minutes idle and needs the password to unlock. You get a one‑time recovery code.</p>
-        <Field label="Master password"><input className="input" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
-        <Field label="Confirm"><input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></Field>
+      {mode === "password" && <>
+        <Field label="Master password" hint="At least 8 characters."><input className="input" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+        <Field label="Confirm"><input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ready && submit()} /></Field>
       </>}
+      {mode === "none" && (
+        <div className="gate" style={{ background: "color-mix(in srgb, var(--bad) 9%, transparent)", borderColor: "color-mix(in srgb, var(--bad) 45%, var(--border))" }}>
+          <p style={{ margin: 0 }}><b>Anything that can read RAM's folder can then sign in as every one of your accounts.</b> Cookie-stealing programs look for files like this first, and anyone who gets a copy of the folder or of a backup of your PC has them too. A stolen cookie lets someone take items and Robux without your password or 2-step verification.</p>
+          <p className="muted" style={{ margin: 0 }}>Only pick this on a PC nobody else uses. You can protect the vault later in Settings → Security without losing anything.</p>
+          <Toggle checked={understood} onChange={setUnderstood} label="I understand my cookies will not be protected" />
+        </div>
+      )}
       {err && <div className="bad">{err}</div>}
     </Modal>
   );
@@ -379,11 +420,11 @@ export function VaultUnlockDialog({ onClose }: { onClose: () => void }) {
       </Modal>
     );
   }
-  if (snap?.vault.mode === "dpapi") {
-    // DPAPI vaults unlock without a password.
+  if (snap?.vault.mode === "dpapi" || snap?.vault.mode === "none") {
+    // DPAPI and unprotected vaults unlock without a password.
     return (
       <Modal title="Unlock vault" onClose={onClose} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" onClick={submit}>Unlock</Btn></>}>
-        <p className="muted" style={{ margin: 0 }}>This vault is protected by your Windows account.</p>
+        <p className="muted" style={{ margin: 0 }}>{snap.vault.mode === "none" ? "This vault is not protected; it opens without a password." : "This vault is protected by your Windows account."}</p>
         {err && <div className="bad">{err}</div>}
       </Modal>
     );
@@ -594,6 +635,43 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         </>
       )}
       {err && <div className="bad">{err}</div>}
+    </Modal>
+  );
+}
+
+/** Multi-instance is on but another program holds Roblox's lock, so only
+ *  one client can run. Shown once as RAM starts; it asks for the lock again
+ *  every few seconds and closes itself once RAM has it. */
+export function MultiInstanceDialog({ onClose }: { onClose: () => void }) {
+  const { refresh, toast } = useApp();
+  const [st, setSt] = useState<import("./api").MultiStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const check = async (retry: boolean) => {
+    const s = await api.multiInstanceStatus(retry).catch(() => null);
+    if (!s) return;
+    setSt(s);
+    if (s.held || !s.enabled) { await refresh(); if (s.held) toast("Multi-instance works now: several clients can run.", "good"); onClose(); }
+  };
+  useEffect(() => {
+    void check(false);
+    const t = window.setInterval(() => void check(true), 3000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <Modal title="Multi-instance is not working" onClose={onClose}
+      footer={<><Btn onClick={onClose}>Ignore for now</Btn><Btn kind="primary" disabled={busy} onClick={async () => { setBusy(true); await check(true); setBusy(false); }}>Try again</Btn></>}>
+      <p style={{ margin: 0 }}>Another program already holds Roblox's single-instance lock, so <b>only one Roblox client can run</b>. Launching a second account closes the first.</p>
+      {st && st.suspects.length > 0 ? (
+        <>
+          <p className="muted" style={{ margin: 0 }}>Running now, and able to hold it:</p>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>{st.suspects.map((s) => <li key={s}>{s}</li>)}</ul>
+          <p className="muted" style={{ margin: 0 }}>Close {st.suspects.length === 1 ? "it" : "them"} (or turn off {st.suspects.length === 1 ? "its" : "their"} own multi-instance option), and RAM takes the lock by itself.</p>
+        </>
+      ) : (
+        <p className="muted" style={{ margin: 0 }}>Usually Roblox was already open when RAM started, or another account manager or bootstrapper with its own multi-instance option is running. Close it, and RAM takes the lock by itself.</p>
+      )}
+      <div className="row hint" style={{ gap: 8 }}><span className="dot pulse" />Checking again every few seconds…</div>
     </Modal>
   );
 }

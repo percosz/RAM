@@ -4,6 +4,25 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## Unreleased
+
+### Changed
+- **The vault comes first.** The first time RAM opens, it asks how your cookies are kept before anything else (the tour waits), so an import from Roblox Account Manager no longer lands with every account "unknown" because no vault was set up. Windows Hello is recommended where the PC has it; your Windows account and a master password are there too.
+- **No protection, if you insist.** A fourth choice keeps cookies without protection, behind a clear warning and an "I understand" switch. Anything that can read RAM's folder can then read every cookie. Settings → Security → **Protect it…** protects it later (Windows Hello, Windows account or master password) without losing anything. Older RAM versions refuse such a vault as "newer" rather than misreading it.
+- **Copying a cookie or password no longer asks for Windows Hello** by default. Settings → Security → **Ask for Windows Hello before copying** turns it back on. Backing up everything and exporting cookies still always ask.
+- **Import from Roblox Account Manager moved into Add** (its own tab, **From Roblox Account Manager**), out of the ⋯ menu.
+- **Groups** in the right-click menu (was "Move to group"), with **New group…** at the top.
+- **Follow takes a user ID** or a profile link too, not only a username.
+- **Dark is now the near-black theme** that was called Midnight, and it is the default for new installs. The old grey Dark is gone; Midnight users are moved to Dark.
+- **Settings is one page.** Every section is on one scrolling page; the tabs in the sidebar jump to their section and follow along as you scroll.
+- **Search in Settings.** A search box at the top (Ctrl+F) shows only the settings that match, hints included.
+- **Multi-instance warning.** When multi-instance is on but another program holds Roblox's lock (Roblox already open, another account manager or a bootstrapper's own multi-instance), RAM says so as it starts, names the programs it finds running, and takes the lock by itself as soon as they close. Settings → Launching has a **Try again** button too.
+- Streamer mode's description explains why NVIDIA Instant Replay turns itself off while it is on (with desktop capture, it treats a window hidden from capture like protected video) and suggests Hide names instead.
+
+### Fixed
+- RAM never sets up a new vault over a vault file that is there but could not be read (damaged, or made by a newer RAM); it says so in Settings → Security instead.
+- **RAM slow to answer while many clients start.** RAM hands its browser engine's memory back to Windows when you are not using it. During a big launch the new clients took that memory, and getting it back from the page file made RAM's next clicks slow. It now keeps its memory while accounts are launching and for 90 seconds after; the rest of the time it is handed back as before.
+
 ## 1.3.0 (2026-12-06)
 
 ### Changed

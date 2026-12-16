@@ -160,9 +160,9 @@ pub fn session_start(app: &AppHandle, state: &Shared) -> SessionStart {
     }
 }
 
-/// A fresh confirmation before cookies or passwords leave RAM (copying one,
-/// a backup, an export with cookies). Always asked when Windows Hello is
-/// available, whatever the "require Windows Hello" setting says.
+/// A fresh confirmation before cookies or passwords leave RAM: a backup, an
+/// export with cookies, and copying one when "Ask before copying" is on.
+/// Asked with Windows Hello when it is available.
 ///
 /// `PASSWORD_REQUIRED` asks the page for the master password, on a PC
 /// without Windows Hello.

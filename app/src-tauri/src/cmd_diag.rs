@@ -325,6 +325,11 @@ fn log_candidates(dir: &Path, start: i64, skew: i64, taken: &[PathBuf]) -> Vec<(
 const TRIM_AFTER_SECS: i64 = 6;
 const TRIM_IDLE_SECS: u64 = 5;
 const TRIM_EVERY_SECS: u64 = 30;
+/// How long after the last launch RAM keeps its browser engine's memory
+/// as it is. New clients take memory for a while after they start; memory
+/// RAM handed back then would be taken by them, and getting it back from
+/// the page file is what makes RAM slow to answer the next click.
+pub const TRIM_AFTER_LAUNCH_SECS: u64 = 90;
 
 /// Whether to hand the browser engine's memory back to Windows now.
 ///
@@ -333,7 +338,14 @@ const TRIM_EVERY_SECS: u64 = 30;
 /// middle of scrolling or typing. Either way at most once per
 /// [`TRIM_EVERY_SECS`]. What the page still uses comes straight back; what
 /// it only needed while starting, or for a screen you left, stays out.
-pub fn should_trim(background_secs: Option<i64>, input_idle_secs: u64, since_last_trim: Option<u64>) -> bool {
+///
+/// Never while accounts are launching, nor for [`TRIM_AFTER_LAUNCH_SECS`]
+/// after (`launch_quiet_secs`, see `cmd_launch::launch_quiet_secs`): that is
+/// when the PC runs short of memory and RAM must stay quick.
+pub fn should_trim(background_secs: Option<i64>, input_idle_secs: u64, since_last_trim: Option<u64>, launch_quiet_secs: Option<u64>) -> bool {
+    if launch_quiet_secs.map_or(true, |s| s < TRIM_AFTER_LAUNCH_SECS) {
+        return false;
+    }
     let due = since_last_trim.map_or(true, |s| s >= TRIM_EVERY_SECS);
     let quiet = match background_secs {
         Some(secs) => secs >= TRIM_AFTER_SECS,
@@ -357,7 +369,9 @@ pub fn spawn_watcher(app: AppHandle) {
             // RAM is out of front or nobody is touching the PC, and again
             // every so often: what the page still uses comes straight back,
             // the rest stays free for the game clients.
-            if should_trim(crate::window::background_secs(), ram_win::process::input_idle_secs(), trimmed.map(|t| t.elapsed().as_secs())) {
+            // WebView2's own low-memory mode follows the same rule.
+            crate::window::keep_memory_level(&app);
+            if should_trim(crate::window::background_secs(), ram_win::process::input_idle_secs(), trimmed.map(|t| t.elapsed().as_secs()), crate::cmd_launch::launch_quiet_secs()) {
                 ram_win::process::trim_own_webviews();
                 trimmed = Some(std::time::Instant::now());
             }
@@ -1231,18 +1245,32 @@ mod rejoin_tests {
 
     #[test]
     fn memory_is_handed_back_when_out_of_front_or_idle_but_not_while_in_use() {
+        let calm = Some(u64::MAX);
         // In front and in use: never.
-        assert!(!should_trim(None, 0, None));
-        assert!(!should_trim(None, 4, Some(600)));
+        assert!(!should_trim(None, 0, None, calm));
+        assert!(!should_trim(None, 4, Some(600), calm));
         // In front, hands off for 5 s: yes, then not again for 30 s.
-        assert!(should_trim(None, 5, None));
-        assert!(!should_trim(None, 60, Some(29)));
-        assert!(should_trim(None, 60, Some(30)));
+        assert!(should_trim(None, 5, None, calm));
+        assert!(!should_trim(None, 60, Some(29), calm));
+        assert!(should_trim(None, 60, Some(30), calm));
         // Out of front: after 6 s, whatever the keyboard and mouse are doing.
-        assert!(!should_trim(Some(5), 0, None));
-        assert!(should_trim(Some(6), 0, None));
-        assert!(!should_trim(Some(600), 0, Some(10)));
-        assert!(should_trim(Some(600), 0, Some(31)));
+        assert!(!should_trim(Some(5), 0, None, calm));
+        assert!(should_trim(Some(6), 0, None, calm));
+        assert!(!should_trim(Some(600), 0, Some(10), calm));
+        assert!(should_trim(Some(600), 0, Some(31), calm));
+    }
+
+    #[test]
+    fn memory_is_left_alone_while_clients_launch_and_settle() {
+        // A batch is running: never, in front or not.
+        assert!(!should_trim(Some(600), 600, None, None));
+        assert!(!should_trim(None, 600, None, None));
+        // The last launch moved 89 s ago: still settling.
+        assert!(!should_trim(Some(600), 600, None, Some(89)));
+        // 90 s after: back to the usual rules.
+        assert!(should_trim(Some(600), 0, None, Some(90)));
+        assert!(should_trim(None, 5, None, Some(90)));
+        assert!(!should_trim(None, 0, None, Some(90)), "still not while in use");
     }
 
     #[test]

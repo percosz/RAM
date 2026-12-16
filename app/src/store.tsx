@@ -56,7 +56,7 @@ export function useApp(): Ctx {
 const THEME_ATTR: Record<string, string> = {
   System: "", Light: "light", Dark: "dark", Mocha: "mocha", Macchiato: "macchiato", Frappe: "frappe", Latte: "latte",
   Nord: "nord", Dracula: "dracula", Gruvbox: "gruvbox", RosePine: "rosepine", Lineage: "lineage",
-  TokyoNight: "tokyonight", Midnight: "midnight", Synthwave: "synthwave", Aurora: "aurora",
+  TokyoNight: "tokyonight", Synthwave: "synthwave", Aurora: "aurora",
   WindowsXp: "xp", WindowsVista: "vista", Classic: "classic",
   OneDark: "onedark", SolarizedDark: "solarized-dark", SolarizedLight: "solarized-light", Monokai: "monokai",
   Everforest: "everforest", Sakura: "sakura", Ocean: "ocean", Sunset: "sunset", FrutigerAero: "frutiger", Terminal: "terminal",

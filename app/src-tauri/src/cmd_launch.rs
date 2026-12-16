@@ -49,7 +49,34 @@ pub struct QueueProgress {
     pub stopped: u32,
 }
 
+/// When the launch queue last changed (Unix seconds), 0 before the first
+/// launch. See [`launch_quiet_secs`].
+static LAST_LAUNCH_ACTIVITY: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// Whether launches are queued that have not finished.
+static LAUNCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How long the launch queue has been idle: `None` while a batch is running,
+/// else seconds since it last moved (`u64::MAX` if nothing was launched).
+/// Clients that just started keep taking memory for a while, so RAM leaves
+/// its own memory alone until they have settled. Never waits for a lock.
+pub fn launch_quiet_secs() -> Option<u64> {
+    if LAUNCHING.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    match LAST_LAUNCH_ACTIVITY.load(std::sync::atomic::Ordering::SeqCst) {
+        0 => Some(u64::MAX),
+        t => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(t);
+            Some((now - t).max(0) as u64)
+        }
+    }
+}
+
 fn emit_queue(app: &AppHandle, q: &Queue, stopped: u32) {
+    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        LAST_LAUNCH_ACTIVITY.store(d.as_secs() as i64, std::sync::atomic::Ordering::SeqCst);
+    }
+    LAUNCHING.store(q.done < q.total, std::sync::atomic::Ordering::SeqCst);
     let _ = app.emit("launch-queue", QueueProgress { total: q.total, started: q.started, done: q.done, current: q.current.clone(), waiting: q.waiting.clone(), stopped });
 }
 
@@ -521,22 +548,31 @@ pub fn plan_follow(name: &str, answers: &[(AccountId, Option<presence::Followabl
 pub fn follow_check(state: State<'_, Shared>, ids: Vec<AccountId>, username: String) -> Result<FollowPlan, String> {
     let typed = username.trim().to_string();
     if typed.is_empty() {
-        return Err("Enter a username to follow.".into());
+        return Err("Enter a username or user ID to follow.".into());
     }
     if ids.is_empty() {
         return Err("Select an account to launch.".into());
     }
     let (known, asks) = {
         let mut s = lock(&state)?;
-        let known = s.store.accounts.iter().find(|a| a.username.eq_ignore_ascii_case(&typed)).and_then(|a| a.roblox_user_id.map(|u| (u, a.username.clone())));
+        let wanted = roblox_profile::parse_user_ref(&typed);
+        let known = s.store.accounts.iter().find(|a| match &wanted {
+            roblox_profile::UserRef::Name(n) => a.username.eq_ignore_ascii_case(n),
+            roblox_profile::UserRef::Id(id) => a.roblox_user_id == Some(*id),
+            // Only digits: one of your own accounts by id or by name.
+            roblox_profile::UserRef::Digits(id, n) => a.roblox_user_id == Some(*id) || a.username.eq_ignore_ascii_case(n),
+        }).and_then(|a| a.roblox_user_id.map(|u| (u, a.username.clone())));
         let asks: Vec<(AccountId, Option<String>)> = ids.iter().map(|id| (*id, s.cookie(*id))).collect();
         (known, asks)
     };
     let (user_id, name) = match known {
         Some(k) => k,
-        None => match roblox_profile::find_user(&WinHttp::new(), &typed) {
+        None => match roblox_profile::find_user_ref(&WinHttp::new(), &roblox_profile::parse_user_ref(&typed)) {
             Ok(Some(u)) => u,
-            Ok(None) => return Err(format!("There is no Roblox user called {typed}.")),
+            Ok(None) => return Err(match roblox_profile::parse_user_ref(&typed) {
+                roblox_profile::UserRef::Name(_) => format!("There is no Roblox user called {typed}."),
+                _ => format!("There is no Roblox user with ID or name {typed}."),
+            }),
             Err(e) => return Err(format!("Could not look up {typed}: {}.", describe(&e))),
         },
     };

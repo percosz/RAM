@@ -93,10 +93,13 @@ impl AppState {
             log.error(&format!("vault load: {e}"));
             Vault::new_unconfigured(&vault_path)
         });
-        if vault.is_configured() && vault.mode() == Some(VaultMode::Dpapi) {
-            if let Err(e) = vault.unlock_dpapi(&WinProtector, now()) {
-                log.warn(&format!("vault auto-unlock: {e}"));
-            }
+        let opened = match vault.mode() {
+            Some(VaultMode::Dpapi) => Some(vault.unlock_dpapi(&WinProtector, now())),
+            Some(VaultMode::Plain) => Some(vault.unlock_plain(now())),
+            _ => None,
+        };
+        if let Some(Err(e)) = opened {
+            log.warn(&format!("vault auto-unlock: {e}"));
         }
         let mut state = AppState {
             data_dir,
@@ -183,6 +186,20 @@ impl AppState {
         } else {
             self.singleton = None;
         }
+    }
+
+    /// Multi-instance is on but another program held the lock: lets go of
+    /// the handle and asks again (it works once that program has closed).
+    /// True when RAM holds the lock afterwards.
+    pub fn retry_multi_instance(&mut self) -> bool {
+        if !self.store.settings.multi_instance {
+            return false;
+        }
+        if !self.singleton.as_ref().is_some_and(|h| h.is_held()) {
+            self.singleton = None;
+            self.apply_multi_instance();
+        }
+        self.singleton.as_ref().is_some_and(|h| h.is_held())
     }
 
     pub fn account_name(&self, id: AccountId) -> String {

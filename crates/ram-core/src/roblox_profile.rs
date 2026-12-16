@@ -52,6 +52,72 @@ pub fn find_user(http: &dyn HttpApi, username: &str) -> Result<Option<(u64, Stri
     }
 }
 
+/// A user's id and name from their id (`GET users.roblox.com/v1/users/{id}`,
+/// no cookie). `None` when there is no such user.
+pub fn find_user_by_id(http: &dyn HttpApi, user_id: u64) -> Result<Option<(u64, String)>, LaunchError> {
+    let url = format!("https://users.roblox.com/v1/users/{user_id}");
+    let resp = http.request("GET", &url, &[("Accept", "application/json")], None, TIMEOUT_MS).map_err(map_net)?;
+    match resp.status {
+        200 => {
+            let v: serde_json::Value = serde_json::from_slice(&resp.body).map_err(|_| LaunchError::Malformed)?;
+            let id = v.get("id").and_then(|i| i.as_u64()).ok_or(LaunchError::Malformed)?;
+            let name = v.get("name").and_then(|n| n.as_str()).map(str::trim).filter(|n| !n.is_empty()).ok_or(LaunchError::Malformed)?;
+            Ok(Some((id, name.to_string())))
+        }
+        // Roblox answers 404 for an id nobody has (400 for one out of range).
+        400 | 404 => Ok(None),
+        429 => Err(LaunchError::RateLimited { retry_after_secs: resp.retry_after }),
+        status => Err(LaunchError::Service { status }),
+    }
+}
+
+/// What was typed into Follow: a username, a user id, or a profile link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserRef {
+    Name(String),
+    /// `id:123`, `#123` or a `roblox.com/users/123/…` link.
+    Id(u64),
+    /// Only digits: a user id, or a username made of digits.
+    Digits(u64, String),
+}
+
+pub fn parse_user_ref(text: &str) -> UserRef {
+    let t = text.trim().trim_start_matches('@').trim();
+    let lower = t.to_ascii_lowercase();
+    if let Some(i) = lower.find("roblox.com/users/") {
+        let digits: String = t[i + "roblox.com/users/".len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(id) = digits.parse::<u64>() {
+            return UserRef::Id(id);
+        }
+    }
+    for prefix in ["id:", "id ", "#"] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            if let Ok(id) = rest.trim().parse::<u64>() {
+                return UserRef::Id(id);
+            }
+        }
+    }
+    if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()) {
+        if let Ok(id) = t.parse::<u64>() {
+            return UserRef::Digits(id, t.to_string());
+        }
+    }
+    UserRef::Name(t.to_string())
+}
+
+/// Finds the user Follow was given: by name, by id, or (only digits) by id
+/// first and then as a username.
+pub fn find_user_ref(http: &dyn HttpApi, r: &UserRef) -> Result<Option<(u64, String)>, LaunchError> {
+    match r {
+        UserRef::Name(n) => find_user(http, n),
+        UserRef::Id(id) => find_user_by_id(http, *id),
+        UserRef::Digits(id, text) => match find_user_by_id(http, *id)? {
+            Some(u) => Ok(Some(u)),
+            None => find_user(http, text),
+        },
+    }
+}
+
 /// The signed-in account's Robux balance
 /// (`GET economy.roblox.com/v1/users/{id}/currency`, cookie required).
 pub fn robux(http: &dyn HttpApi, cookie: &str, user_id: u64) -> Result<i64, LaunchError> {
@@ -198,6 +264,37 @@ mod tests {
         let http = FakeHttp::default();
         http.push(503, "");
         assert_eq!(find_user(&http, "bob"), Err(LaunchError::Service { status: 503 }));
+    }
+
+    #[test]
+    fn follow_takes_a_name_an_id_or_a_profile_link() {
+        assert_eq!(parse_user_ref(" @Bob "), UserRef::Name("Bob".into()));
+        assert_eq!(parse_user_ref("12345678"), UserRef::Digits(12345678, "12345678".into()));
+        assert_eq!(parse_user_ref("id:42"), UserRef::Id(42));
+        assert_eq!(parse_user_ref("ID 42"), UserRef::Id(42));
+        assert_eq!(parse_user_ref("#42"), UserRef::Id(42));
+        assert_eq!(parse_user_ref("https://www.roblox.com/users/987654/profile"), UserRef::Id(987654));
+        assert_eq!(parse_user_ref("roblox.com/users/5"), UserRef::Id(5));
+        assert_eq!(parse_user_ref("Bob_123"), UserRef::Name("Bob_123".into()));
+
+        // An id is looked up by id, and the name comes from Roblox.
+        let http = FakeHttp::default();
+        http.push(200, r#"{"id":42,"name":"Bob","displayName":"B"}"#);
+        assert_eq!(find_user_ref(&http, &UserRef::Id(42)), Ok(Some((42, "Bob".to_string()))));
+        assert!(http.requests.borrow()[0].1.ends_with("/v1/users/42"));
+        let http = FakeHttp::default();
+        http.push(404, "");
+        assert_eq!(find_user_ref(&http, &UserRef::Id(42)), Ok(None));
+
+        // Only digits: an id first, then a username made of digits.
+        let http = FakeHttp::default();
+        http.push(404, "");
+        http.push(200, r#"{"data":[{"requestedUsername":"777","id":9,"name":"777"}]}"#);
+        assert_eq!(find_user_ref(&http, &parse_user_ref("777")), Ok(Some((9, "777".to_string()))));
+        assert_eq!(http.requests.borrow().len(), 2);
+        let http = FakeHttp::default();
+        http.push(429, "");
+        assert!(matches!(find_user_ref(&http, &UserRef::Id(1)), Err(LaunchError::RateLimited { .. })));
     }
 
     #[test]

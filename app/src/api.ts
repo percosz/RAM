@@ -50,7 +50,7 @@ export interface Account {
 export type ThemeKind =
   | "System" | "Light" | "Dark" | "Mocha" | "Macchiato" | "Frappe" | "Latte"
   | "Nord" | "Dracula" | "Gruvbox" | "RosePine" | "Lineage"
-  | "TokyoNight" | "Midnight" | "Synthwave" | "Aurora" | "WindowsXp" | "WindowsVista" | "Classic"
+  | "TokyoNight" | "Synthwave" | "Aurora" | "WindowsXp" | "WindowsVista" | "Classic"
   | "OneDark" | "SolarizedDark" | "SolarizedLight" | "Monokai" | "Everforest" | "Sakura" | "Ocean" | "Sunset" | "FrutigerAero" | "Terminal"
   | "HighContrast" | "Paper" | "Forest" | "Neon" | "Pastel" | "Indigo";
 
@@ -86,6 +86,8 @@ export interface Settings {
   memory_guard: boolean;
   /** Ask for Windows Hello as RAM starts (Hello vaults); off, it asks when a cookie is first needed. */
   hello_on_start: boolean;
+  /** Ask for Windows Hello (or the master password) before copying a cookie or password. Off by default. */
+  confirm_copy: boolean;
   /** RAM's window is left out of screen captures; notification names are masked. */
   streamer_mode: boolean;
   /** Let RAM's own window use the graphics card (applies at the next start). */
@@ -104,10 +106,13 @@ export interface Settings {
 
 export interface Game { place_id: number; universe_id: number | null; name: string; pinned: boolean; builtin: boolean; creator: string; fetched_at: number | null; }
 
+/** Whether multi-instance works, and running programs that may hold Roblox's lock instead. */
+export interface MultiStatus { enabled: boolean; held: boolean; suspects: string[]; }
+
 export interface VaultStatus {
   configured: boolean;
-  /** "hello": locked to this PC's Windows Hello key; "dpapi": Windows account; "password": master password. */
-  mode: "dpapi" | "password" | "hello" | null;
+  /** "hello": locked to this PC's Windows Hello key; "dpapi": Windows account; "password": master password; "none": not protected. */
+  mode: "dpapi" | "password" | "hello" | "none" | null;
   unlocked: boolean;
   cookies: number;
   auto_lock_secs: number;
@@ -115,6 +120,8 @@ export interface VaultStatus {
   hello_available: boolean;
   /** Windows Hello can hold a key on this PC, so the vault can be locked to it. */
   hello_key_supported: boolean;
+  /** A vault file is there but could not be read (damaged, or from a newer RAM); no new vault is set up over it. */
+  unreadable: boolean;
 }
 
 /** What happened when the session started (the Windows Hello unlock, or the one-time switch). */
@@ -273,9 +280,15 @@ export const api = {
   setGraphics: (graphics: GraphicsSettings) => invoke<GraphicsSettings>("set_graphics", { graphics }),
   openDataFolder: () => invoke<string>("open_data_folder"),
 
+  /** With `retry`, asks for Roblox's single-instance lock again first. */
+  multiInstanceStatus: (retry: boolean) => invoke<MultiStatus>("multi_instance_status", { retry }),
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
   vaultSetupDpapi: () => invoke<VaultStatus>("vault_setup_dpapi"),
   vaultSetupPassword: (password: string) => invoke<string>("vault_setup_password", { password }),
+  /** A vault with no protection (the person chose it, warned). */
+  vaultSetupPlain: () => invoke<VaultStatus>("vault_setup_plain"),
+  /** Protects an unprotected vault; "password" returns the recovery code. */
+  vaultProtect: (how: "dpapi" | "password", password?: string) => invoke<string>("vault_protect", { how, password: password ?? null }),
   /** A new vault locked to this PC's Windows Hello key (Windows Hello asks a few times). */
   vaultSetupHello: () => invoke<VaultStatus>("vault_setup_hello"),
   /** Locks the unlocked vault to this PC's Windows Hello key; no password opens it afterwards. */

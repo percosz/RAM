@@ -1,6 +1,7 @@
 //! Vault and cookie commands. Reveal is the only path that hands a raw
-//! cookie to the front-end, and it asks for a fresh Windows Hello check
-//! every time (the master password on a PC without Windows Hello).
+//! cookie to the front-end; with "Ask before copying" on (Settings →
+//! Security, off by default) it asks for a fresh Windows Hello check every
+//! time (the master password on a PC without Windows Hello).
 
 use crate::dto::{self, VaultStatus};
 use crate::state::{now, Shared};
@@ -23,6 +24,44 @@ pub fn vault_setup_dpapi(state: State<'_, Shared>) -> Result<VaultStatus, String
     let mut s = lock(&state)?;
     s.vault.setup_dpapi(&crate::svc::WinEntropy, &crate::svc::WinProtector, 0).map_err(|e| e.to_string())?;
     Ok(dto::vault_status(&s))
+}
+
+/// Sets up a vault with no protection: the person chose it, warned that
+/// anything able to read RAM's folder can then read every cookie.
+#[tauri::command(async)]
+pub fn vault_setup_plain(state: State<'_, Shared>) -> Result<VaultStatus, String> {
+    let mut s = lock(&state)?;
+    s.vault.setup_plain(&crate::svc::WinEntropy).map_err(|e| e.to_string())?;
+    s.log.warn("vault: set up with no protection (chosen in the first-run setup)");
+    Ok(dto::vault_status(&s))
+}
+
+/// Protects an unprotected vault with the Windows account ("dpapi") or a
+/// master password ("password", returns the recovery code). Windows Hello
+/// goes through `vault_lock_to_hello`. Every cookie is kept.
+#[tauri::command(async)]
+pub fn vault_protect(state: State<'_, Shared>, how: String, password: Option<String>) -> Result<String, String> {
+    let mut s = lock(&state)?;
+    if s.vault.mode() != Some(VaultMode::Plain) {
+        return Err("The vault is already protected.".into());
+    }
+    match how.as_str() {
+        "dpapi" => {
+            s.vault.protect_plain_dpapi(&crate::svc::WinProtector).map_err(|e| e.to_string())?;
+            s.log.info("vault: protected with the Windows account");
+            Ok(String::new())
+        }
+        "password" => {
+            let password = password.unwrap_or_default();
+            if password.len() < 8 {
+                return Err("Use at least 8 characters.".into());
+            }
+            let code = s.vault.protect_plain_password(&password, &crate::svc::WinEntropy).map_err(|e| e.to_string())?;
+            s.log.info("vault: protected with a master password");
+            Ok(code.display().to_string())
+        }
+        _ => Err("Unknown protection.".into()),
+    }
 }
 
 /// Sets up a master-password vault and returns the one-time recovery code.
@@ -69,6 +108,7 @@ pub fn vault_unlock(state: State<'_, Shared>, password: String) -> Result<VaultS
     let mut s = lock(&state)?;
     match s.vault.mode() {
         Some(VaultMode::Dpapi) => s.vault.unlock_dpapi(&crate::svc::WinProtector, now()).map_err(|e| e.to_string())?,
+        Some(VaultMode::Plain) => s.vault.unlock_plain(now()).map_err(|e| e.to_string())?,
         Some(VaultMode::MasterPassword) => s.vault.unlock_password(&password, now()).map_err(|e| e.to_string())?,
         Some(VaultMode::Hello) => return Err("Unlock with Windows Hello.".into()),
         None => return Err("No vault is set up.".into()),
@@ -177,9 +217,12 @@ pub fn cookie_reveal(app: AppHandle, state: State<'_, Shared>, id: AccountId, pa
     if !lock(&state)?.vault.is_unlocked() {
         return Err("Unlock the vault first.".into());
     }
-    // Gate first, holding no lock while the Hello prompt is up.
-    let prompt = if what == "cookie" { "Confirm to copy a Roblox session cookie" } else { "Confirm to copy a Roblox password" };
-    crate::hello_flow::confirm_leaving(&app, &state, prompt, password.as_deref())?;
+    // Gate first (when the person asked for it, Settings → Security),
+    // holding no lock while the Hello prompt is up.
+    if lock(&state)?.store.settings.confirm_copy {
+        let prompt = if what == "cookie" { "Confirm to copy a Roblox session cookie" } else { "Confirm to copy a Roblox password" };
+        crate::hello_flow::confirm_leaving(&app, &state, prompt, password.as_deref())?;
+    }
     let mut s = lock(&state)?;
     s.vault.touch(now());
     if what == "password" || what == "userpass" {

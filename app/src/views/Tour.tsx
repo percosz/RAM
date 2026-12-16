@@ -37,8 +37,8 @@ const STEPS: Step[] = [
     view: "accounts", target: ["more", "add"], below: true, icon: <UserPlus />,
     title: "Add your accounts",
     body: <ul>
-      <li><b>Add</b>: sign in with Roblox in your own browser, paste a cookie, or paste a whole list. <code>username:password</code> lines are signed in for you, one at a time.</li>
-      <li>The <b>⋯</b> button holds the rest: <b>Import</b> from Roblox Account Manager, check every sign-in, and hide names for screenshots.</li>
+      <li><b>Add</b>: sign in with Roblox in your own browser, paste a cookie, paste a whole list, or bring everything over from Roblox Account Manager. <code>username:password</code> lines are signed in for you, one at a time.</li>
+      <li>The <b>⋯</b> button holds the rest: check every sign-in, hide names for screenshots, and sort.</li>
     </ul>,
   },
   {

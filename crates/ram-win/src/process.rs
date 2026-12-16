@@ -61,6 +61,22 @@ pub fn boost_own_processes() -> usize {
     raised
 }
 
+/// The image name (`name.exe`) of every running process, for naming what
+/// may hold Roblox's single-instance lock.
+pub fn running_image_names() -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(snapshot) = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+        let snapshot = Handle(snapshot);
+        let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = unsafe { Process32FirstW(snapshot.raw(), &mut entry) }.is_ok();
+        while more {
+            names.push(from_wide(&entry.szExeFile));
+            more = unsafe { Process32NextW(snapshot.raw(), &mut entry) }.is_ok();
+        }
+    }
+    names
+}
+
 /// The WebView2 processes this program started (its window's browser
 /// engine), at any depth below it.
 fn own_webviews() -> Vec<u32> {

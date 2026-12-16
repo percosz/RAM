@@ -114,6 +114,35 @@ pub fn reorder_accounts(state: State<'_, Shared>, ids: Vec<AccountId>) -> Result
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+pub struct MultiStatus {
+    pub enabled: bool,
+    pub held: bool,
+    /// Running programs that may hold the lock instead.
+    pub suspects: Vec<String>,
+}
+
+/// Whether multi-instance works, and what may be in its way. With `retry`
+/// the lock is asked for again first.
+#[tauri::command(async)]
+pub fn multi_instance_status(state: State<'_, Shared>, retry: bool) -> Result<MultiStatus, String> {
+    let (enabled, held) = {
+        let mut s = lock(&state)?;
+        let was = s.singleton.as_ref().is_some_and(|h| h.is_held());
+        let held = if retry { s.retry_multi_instance() } else { was };
+        if retry && held && !was {
+            s.log.info("multi-instance: the lock was free again and is now held");
+        }
+        (s.store.settings.multi_instance, held)
+    };
+    let suspects = if enabled && !held {
+        ram_core::lock_holders::suspects(&ram_win::process::running_image_names()).into_iter().map(String::from).collect()
+    } else {
+        Vec::new()
+    };
+    Ok(MultiStatus { enabled, held, suspects })
+}
+
 #[tauri::command(async)]
 pub fn set_settings(app: AppHandle, state: State<'_, Shared>, settings: Settings) -> Result<Settings, String> {
     let mut s = lock(&state)?;

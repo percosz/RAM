@@ -11,7 +11,7 @@ import { DiagnosticsView } from "./views/Diagnostics";
 import { UpdateDialog, WhatsNewDialog } from "./views/Updates";
 import { Tour } from "./views/Tour";
 import { Splitter, restoreSplits } from "./splitter";
-import { VaultUnlockDialog } from "./dialogs";
+import { MultiInstanceDialog, VaultSetupDialog, VaultUnlockDialog } from "./dialogs";
 import "./styles/ui.css";
 import "./styles/app.css";
 import "./styles/themes.css";
@@ -23,23 +23,39 @@ function Shell() {
   const { snap, accounts, selected, setSelected, toasts, dismissToast, refresh, update, crashCount, saveSettings, toast, shield } = useApp();
   const [view, setView] = useState<View>("accounts");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
+  // Bumped on every click of a Settings tab: the page scrolls to it.
+  const [settingsJump, setSettingsJump] = useState(0);
+  const openSettingsTab = (t: SettingsTab) => { setSettingsTab(t); setSettingsJump((n) => n + 1); };
   // "settings:launching" opens Settings at that tab (the tutorial, screenshots).
   const goTo = (to: string) => {
     const [v, tab] = to.split(":");
     if (v === "settings" || v === "accounts" || v === "diagnostics") setView(v);
-    if (tab && SETTINGS_TABS.some(([id]) => id === tab)) setSettingsTab(tab as SettingsTab);
+    if (tab && SETTINGS_TABS.some(([id]) => id === tab)) openSettingsTab(tab as SettingsTab);
   };
   const [unlock, setUnlock] = useState(false);
   const [showUpdate, setShowUpdate] = useState(false);
   // The tutorial: the step it opens at, or null while closed. It opens by
   // itself the first time RAM runs and from Settings → About.
   const [tour, setTour] = useState<number | null>(null);
+  // No vault yet: choosing how cookies are kept comes before anything else
+  // (the tour, the update offer), so imports and sign-ins have somewhere to
+  // put them. Not offered over a vault file that is there but unreadable.
+  const needVault = !!snap && !snap.vault.configured && !snap.vault.unreadable;
+  // Multi-instance on but the lock taken by another program: said once as
+  // RAM starts (after the vault setup and the tour), never mid-session.
+  const [multiWarn, setMultiWarn] = useState(false);
+  const multiChecked = useRef(false);
+  useEffect(() => {
+    if (!snap || multiChecked.current || needVault || tour !== null) return;
+    multiChecked.current = true;
+    if (snap.settings.multi_instance && !snap.multi_instance_held) setMultiWarn(true);
+  }, [snap, needVault, tour]);
   const tourOffered = useRef(false);
   useEffect(() => {
-    if (!snap || tourOffered.current) return;
+    if (!snap || tourOffered.current || needVault) return;
     tourOffered.current = true;
     if (!snap.settings.tour_seen) setTour((t) => t ?? 0);
-  }, [snap]);
+  }, [snap, needVault]);
   const endTour = () => {
     setTour(null);
     setView("accounts");
@@ -52,12 +68,12 @@ function Shell() {
   const announced = useRef(false);
   useEffect(() => {
     if (announced.current || !update || update.state !== "available") return;
-    // The tutorial goes first; the offer follows when it closes.
-    if (tour !== null) return;
+    // The vault setup and the tutorial go first; the offer follows.
+    if (tour !== null || needVault) return;
     if (Date.now() - born.current > 300_000) return;
     announced.current = true;
     setShowUpdate(true);
-  }, [update, tour]);
+  }, [update, tour, needVault]);
   // The webview's own right-click menu (Back, Refresh, Print) has no place
   // in an app; text fields keep theirs for copy and paste.
   useEffect(() => {
@@ -167,7 +183,7 @@ function Shell() {
         {view === "settings" && (
           <div className="subnav" role="tablist" aria-label="Settings">
             {SETTINGS_TABS.map(([id, name, icon]) => (
-              <button key={id} role="tab" aria-selected={settingsTab === id} data-tour={`settings-${id}`} className={`nav sub ${settingsTab === id ? "active" : ""}`} onClick={() => setSettingsTab(id)}>
+              <button key={id} role="tab" aria-selected={settingsTab === id} data-tour={`settings-${id}`} className={`nav sub ${settingsTab === id ? "active" : ""}`} onClick={() => openSettingsTab(id)}>
                 {icon} <span className="ellipsis">{name}</span>
               </button>
             ))}
@@ -185,7 +201,7 @@ function Shell() {
       <main className="content">
         {view === "accounts" && <AccountsView onNeedUnlock={() => setUnlock(true)} />}
         {view === "diagnostics" && <DiagnosticsView />}
-        {view === "settings" && <SettingsView tab={settingsTab} onNeedUnlock={() => setUnlock(true)} onShowUpdate={() => setShowUpdate(true)} onShowTour={() => setTour(0)} />}
+        {view === "settings" && <SettingsView tab={settingsTab} jump={settingsJump} onTab={setSettingsTab} onNeedUnlock={() => setUnlock(true)} onShowUpdate={() => setShowUpdate(true)} onShowTour={() => setTour(0)} />}
       </main>
       <footer className="statusbar">
         <span><b className="accent">{selected.length}</b> selected</span>
@@ -204,7 +220,9 @@ function Shell() {
       <Toasts items={toasts} dismiss={dismissToast} />
       {unlock && <VaultUnlockDialog onClose={() => { setUnlock(false); void refresh(); }} />}
       {showUpdate && update && tour === null && <UpdateDialog onClose={() => setShowUpdate(false)} />}
-      {whatsNew && !showUpdate && tour === null && <WhatsNewDialog />}
+      {whatsNew && !showUpdate && tour === null && !needVault && <WhatsNewDialog />}
+      {needVault && <VaultSetupDialog required onClose={() => void refresh()} />}
+      {multiWarn && !needVault && tour === null && <MultiInstanceDialog onClose={() => setMultiWarn(false)} />}
       {tour !== null && <Tour key={tour} start={tour} setView={goTo} onDone={endTour} />}
       {shield && (
         <div className="hello-shield" role="status" aria-live="polite">

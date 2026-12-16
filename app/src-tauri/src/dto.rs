@@ -52,6 +52,9 @@ pub struct VaultStatus {
     /// Windows Hello can hold a key on this PC, so the vault can be locked
     /// to it.
     pub hello_key_supported: bool,
+    /// A vault file is there but could not be read (damaged, or from a
+    /// newer RAM): no new vault is offered over it.
+    pub unreadable: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -108,6 +111,7 @@ pub fn vault_status(s: &AppState) -> VaultStatus {
             ram_core::vault::VaultMode::Dpapi => "dpapi".to_string(),
             ram_core::vault::VaultMode::MasterPassword => "password".to_string(),
             ram_core::vault::VaultMode::Hello => "hello".to_string(),
+            ram_core::vault::VaultMode::Plain => "none".to_string(),
         }),
         unlocked: s.vault.is_unlocked(),
         cookies: s.vault.accounts_with_secret().len(),
@@ -115,6 +119,7 @@ pub fn vault_status(s: &AppState) -> VaultStatus {
         require_hello: s.vault.require_hello_reveal(),
         hello_available: crate::svc::hello_available(),
         hello_key_supported: crate::svc::hello_key_supported(),
+        unreadable: s.vault.is_unreadable(),
     }
 }
 

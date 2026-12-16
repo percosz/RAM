@@ -441,9 +441,12 @@ pub struct RecentLaunch {
 /// the rest are fixed palettes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ThemeKind {
-    #[default]
     System,
     Light,
+    /// Near-black, for OLED screens too; the default. Was "Midnight" up to
+    /// 1.3, which data files written then still say.
+    #[default]
+    #[serde(alias = "Midnight")]
     Dark,
     Mocha,
     Macchiato,
@@ -456,8 +459,6 @@ pub enum ThemeKind {
     /// Muted, Rogue Lineage-inspired palette.
     Lineage,
     TokyoNight,
-    /// Pure black, for OLED screens.
-    Midnight,
     Synthwave,
     /// Translucent panels over a soft colour wash.
     Aurora,
@@ -496,7 +497,7 @@ impl ThemeKind {
     pub fn all() -> &'static [ThemeKind] {
         use ThemeKind::*;
         &[
-            System, Light, Dark, Mocha, Macchiato, Frappe, Latte, Nord, Dracula, Gruvbox, RosePine, Lineage, TokyoNight, Midnight,
+            System, Light, Dark, Mocha, Macchiato, Frappe, Latte, Nord, Dracula, Gruvbox, RosePine, Lineage, TokyoNight,
             Synthwave, Aurora, WindowsXp, WindowsVista, Classic, OneDark, SolarizedDark, SolarizedLight, Monokai, Everforest, Sakura,
             Ocean, Sunset, FrutigerAero, Terminal, HighContrast, Paper, Forest, Neon, Pastel, Indigo,
         ]
@@ -517,7 +518,6 @@ impl ThemeKind {
             ThemeKind::RosePine => "Rosé Pine",
             ThemeKind::Lineage => "Lineage (muted)",
             ThemeKind::TokyoNight => "Tokyo Night",
-            ThemeKind::Midnight => "Midnight (black)",
             ThemeKind::Synthwave => "Synthwave",
             ThemeKind::Aurora => "Aurora (glass)",
             ThemeKind::WindowsXp => "Windows XP",
@@ -645,6 +645,10 @@ pub struct Settings {
     /// sign-in check, copying), which asks then.
     #[serde(default = "yes")]
     pub hello_on_start: bool,
+    /// Ask for Windows Hello (or the master password) before a cookie or
+    /// password is copied. Off by default; backups and exports always ask.
+    #[serde(default)]
+    pub confirm_copy: bool,
     /// How much of the theme's colour covers the desktop when a backdrop is
     /// on, in percent (lower is more see-through).
     #[serde(default = "default_backdrop_tint")]
@@ -681,7 +685,7 @@ fn default_presence_secs() -> u32 {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            theme: ThemeKind::System,
+            theme: ThemeKind::Dark,
             accent: None,
             density: Density::Normal,
             corner_radius: default_corner(),
@@ -704,6 +708,7 @@ impl Default for Settings {
             notify_ended: true,
             memory_guard: true,
             hello_on_start: true,
+            confirm_copy: false,
             backdrop_tint: default_backdrop_tint(),
             font: String::new(),
             text_scale: default_text_scale(),
@@ -909,6 +914,18 @@ mod tests {
             assert_eq!(serde_json::from_str::<ThemeKind>(&json).unwrap(), *t);
             assert!(!t.label().is_empty());
         }
-        assert_eq!(ThemeKind::all().len(), 35);
+        assert_eq!(ThemeKind::all().len(), 34);
+    }
+
+    #[test]
+    fn midnight_became_dark_and_dark_is_the_default() {
+        assert_eq!(serde_json::from_str::<ThemeKind>("\"Midnight\"").unwrap(), ThemeKind::Dark);
+        assert_eq!(serde_json::to_string(&ThemeKind::Dark).unwrap(), "\"Dark\"");
+        assert_eq!(Settings::default().theme, ThemeKind::Dark);
+        assert!(!Settings::default().confirm_copy);
+        // A data file from 1.3 with only the old fields gets the new ones off.
+        let s: Settings = serde_json::from_str(r#"{"theme":"Midnight"}"#).unwrap();
+        assert_eq!(s.theme, ThemeKind::Dark);
+        assert!(!s.confirm_copy);
     }
 }

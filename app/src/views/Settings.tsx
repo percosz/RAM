@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Archive, Gauge, GraduationCap, Info, Palette, Rocket, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Archive, Gauge, GraduationCap, Info, Palette, Rocket, Search, ShieldCheck, X } from "lucide-react";
 import { open as pickDialog } from "@tauri-apps/plugin-dialog";
 import { api, type BrowserChoice, type GraphicsSettings, type LimitSettings, type Msaa, type RenderMode, type Texture, type ThemeKind } from "../api";
 import { Btn, Field, Toggle } from "../components";
@@ -7,9 +7,9 @@ import { FIXED_CORNERS, fontStack, useApp } from "../store";
 import { BackupDialog, ChangePasswordDialog, ConfirmDialog, HelloSwitchDialog, ImportDialog, MasterPasswordDialog, RestoreDialog, VaultSetupDialog } from "../dialogs";
 
 const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
-  { id: "System", name: "System", bg: "#1e1f22", fg: "#f5f5f4" },
+  { id: "System", name: "System", bg: "#000000", fg: "#f5f5f4" },
   { id: "Light", name: "Light", bg: "#f5f5f4", fg: "#2f6fb5" },
-  { id: "Dark", name: "Dark", bg: "#1e1f22", fg: "#5b9be0" },
+  { id: "Dark", name: "Dark", bg: "#000000", fg: "#7c9cff" },
   { id: "Mocha", name: "Catppuccin Mocha", bg: "#1e1e2e", fg: "#cba6f7" },
   { id: "Macchiato", name: "Macchiato", bg: "#24273a", fg: "#c6a0f6" },
   { id: "Frappe", name: "Frappé", bg: "#303446", fg: "#ca9ee6" },
@@ -20,7 +20,6 @@ const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
   { id: "RosePine", name: "Rosé Pine", bg: "#191724", fg: "#eb6f92" },
   { id: "Lineage", name: "Lineage", bg: "#1b1d1a", fg: "#8fa37a" },
   { id: "TokyoNight", name: "Tokyo Night", bg: "#1a1b26", fg: "#7aa2f7" },
-  { id: "Midnight", name: "Midnight", bg: "#000000", fg: "#7c9cff" },
   { id: "Synthwave", name: "Synthwave", bg: "#24113f", fg: "#ff4fd8" },
   { id: "Aurora", name: "Aurora (glass)", bg: "#16303a", fg: "#7ee0c3" },
   { id: "WindowsXp", name: "Windows XP", bg: "#ece9d8", fg: "#245edb" },
@@ -45,7 +44,7 @@ const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
 ];
 /** The picker's sections, in order. */
 const THEME_GROUPS: Array<[string, ThemeKind[]]> = [
-  ["Basics", ["System", "Light", "Dark", "Midnight", "HighContrast"]],
+  ["Basics", ["System", "Light", "Dark", "HighContrast"]],
   ["Palettes", ["Mocha", "Macchiato", "Frappe", "Latte", "Nord", "Dracula", "Gruvbox", "RosePine", "Lineage", "TokyoNight", "OneDark", "SolarizedDark", "SolarizedLight", "Monokai", "Everforest", "Sakura", "Paper", "Forest", "Indigo"]],
   ["Looks", ["Aurora", "Ocean", "Sunset", "Synthwave", "Neon", "Pastel", "FrutigerAero", "WindowsVista", "WindowsXp", "Classic", "Terminal"]],
 ];
@@ -172,8 +171,105 @@ export const SETTINGS_TABS: Array<[SettingsTab, string, ReactNode]> = [
   ["about", "About", <Info />],
 ];
 
-export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { tab: SettingsTab; onNeedUnlock: () => void; onShowUpdate: () => void; onShowTour: () => void }) {
+/** One part of the Settings page, with its heading; the sidebar's tabs jump to it. */
+function Sec({ id, children }: { id: SettingsTab; children: ReactNode }) {
+  const t = SETTINGS_TABS.find(([i]) => i === id)!;
+  return (
+    <div className="set-sec" id={`set-${id}`} data-sec={id}>
+      <h2 className="set-h">{t[2]}{t[1]}</h2>
+      {children}
+    </div>
+  );
+}
+
+/** Words typed into the search box, all of which must appear. */
+function matches(el: Element | null, words: string[]): boolean {
+  if (!el) return false;
+  const placeholders = [...el.querySelectorAll("input, textarea")].map((i) => (i as HTMLInputElement).placeholder || "").join(" ");
+  const text = `${el.textContent ?? ""} ${placeholders}`.toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+/** Hides what does not match the search: rows inside a card, cards whose
+ *  rows all miss (unless the card's or the section's title matches), and
+ *  sections left empty. Done on the page itself, so every setting is
+ *  searchable without a separate index. Returns whether anything shows. */
+function filterSettings(root: HTMLElement, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let any = false;
+  root.querySelectorAll<HTMLElement>(".set-sec").forEach((sec) => {
+    const secHit = !words.length || matches(sec.querySelector(".set-h"), words);
+    let secAny = false;
+    sec.querySelectorAll<HTMLElement>(":scope > .card").forEach((card) => {
+      const body = card.querySelector(".card-b");
+      const titleHit = secHit || matches(card.querySelector(".card-h"), words);
+      let cardAny = titleHit;
+      if (body) {
+        [...body.children].forEach((row) => {
+          const show = titleHit || matches(row, words);
+          row.classList.toggle("s-hide", !show);
+          if (show) cardAny = true;
+        });
+      } else if (!titleHit) {
+        cardAny = matches(card, words);
+      }
+      card.classList.toggle("s-hide", !cardAny);
+      if (cardAny) secAny = true;
+    });
+    sec.classList.toggle("s-hide", !secAny);
+    if (secAny) any = true;
+  });
+  return any || !words.length;
+}
+
+export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onShowTour }: { tab: SettingsTab; jump: number; onTab: (t: SettingsTab) => void; onNeedUnlock: () => void; onShowUpdate: () => void; onShowTour: () => void }) {
   const { snap, settings, saveSettings, saveGraphics, saveLimits, refresh, toast, update, checkForUpdate } = useApp();
+  // One page with every section; the sidebar's tabs jump to a section, and
+  // scrolling marks the section in view there.
+  const root = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [nothing, setNothing] = useState(false);
+  // True from a jump until the user scrolls by hand, so a section that
+  // cannot reach the top (the last ones) keeps the tab that was clicked.
+  const jumped = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    const el = root.current?.querySelector<HTMLElement>(`#set-${tab}`);
+    if (!el) return;
+    jumped.current = true;
+    el.scrollIntoView({ block: "start", behavior: mounted.current ? "smooth" : "auto" });
+    mounted.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump, !!snap]);
+  const spy = () => {
+    const el = root.current;
+    if (!el || jumped.current) return;
+    const secs = [...el.querySelectorAll<HTMLElement>(".set-sec:not(.s-hide)")];
+    if (!secs.length) return;
+    const line = el.getBoundingClientRect().top + 80;
+    let cur = secs[0]!.dataset.sec;
+    for (const s of secs) if (s.getBoundingClientRect().top <= line) cur = s.dataset.sec;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) cur = secs[secs.length - 1]!.dataset.sec;
+    if (cur && cur !== tab) onTab(cur as SettingsTab);
+  };
+  const byHand = () => { jumped.current = false; };
+  // The search: Ctrl+F jumps to it, Esc clears it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") { e.preventDefault(); searchBox.current?.focus(); searchBox.current?.select(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (root.current) setNothing(!filterSettings(root.current, query));
+  });
+  const search = (q: string) => {
+    setQuery(q);
+    jumped.current = false;
+    root.current?.scrollTo({ top: 0 });
+  };
   const [browsers, setBrowsers] = useState<BrowserChoice[]>([]);
   const [bw, setBw] = useState("");
   const [bwBusy, setBwBusy] = useState(false);
@@ -241,8 +337,15 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
   };
 
   return (
-    <div className="settings" key={tab}>
-      {tab === "appearance" && (<>
+    <div className="settings" ref={root} onScroll={spy} onWheel={byHand} onMouseDown={byHand} onKeyDown={byHand} onTouchStart={byHand}>
+      <div className="set-search">
+        <Search />
+        <input ref={searchBox} className="input" placeholder="Search settings (Ctrl+F)" value={query} spellCheck={false} aria-label="Search settings"
+          onChange={(e) => search(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query) { e.stopPropagation(); search(""); } }} />
+        {query && <button type="button" className="set-clear" aria-label="Clear the search" onClick={() => { search(""); searchBox.current?.focus(); }}><X /></button>}
+      </div>
+      {nothing && <div className="muted set-none">No setting matches “{query.trim()}”.</div>}
+      <Sec id="appearance">
       <section className="card">
         <div className="card-h">Theme</div>
         <div className="card-b">
@@ -321,19 +424,24 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
         <div className="card-b">
           <Toggle checked={settings.always_on_top} onChange={(c) => saveSettings({ always_on_top: c })} label="Always on top" hint="Keeps RAM's window above every other window, Roblox clients included, until you turn this off. A game in exclusive fullscreen still covers it." />
           <Toggle checked={settings.streamer_mode} onChange={(c) => saveSettings({ streamer_mode: c })} label="Streamer mode"
-            hint="RAM's window does not appear at all in recordings, streams and screenshots (OBS, Discord, the Windows tools): viewers see whatever is behind it, while you see it as usual. Names in RAM's notifications are masked too. Works at once, no restart. Needs Windows 10 version 2004 or newer; a capture card or a camera pointed at the screen still sees the window, and Roblox's own windows are not hidden." />
+            hint="RAM's window does not appear at all in recordings, streams and screenshots (OBS, Discord, the Windows tools): viewers see whatever is behind it, while you see it as usual. Names in RAM's notifications are masked too. Works at once, no restart. Needs Windows 10 version 2004 or newer; a capture card or a camera pointed at the screen still sees the window, and Roblox's own windows are not hidden. NVIDIA Instant Replay turns itself off while this is on when it records the desktop: it treats a window hidden from capture like protected video. To keep Instant Replay, leave this off and turn on Hide names: names are masked in RAM and its notifications, and recorders keep working." />
           <Toggle checked={settings.gpu_rendering} onChange={(c) => saveSettings({ gpu_rendering: c })} label="Draw RAM with the graphics card" hint="Off, RAM's window is drawn by the processor: about 25 MB less memory, and the graphics card is left to Roblox. Turn it on if scrolling or animations feel slow. Applies the next time RAM starts." />
           <Toggle checked={settings.hide_usernames} onChange={(c) => saveSettings({ hide_usernames: c })} label="Hide names" hint="For screenshots and streams: usernames and aliases show only their first three characters, and avatars, Robux and user IDs are hidden." />
         </div>
       </section>
-      </>)}
+      </Sec>
 
-      {tab === "launching" && (<>
+      <Sec id="launching">
       <section className="card">
         <div className="card-h">Launching</div>
         <div className="card-b">
-          <Toggle checked={settings.multi_instance} onChange={(c) => saveSettings({ multi_instance: c })} label="Run several Roblox clients at once"
-            hint={`Holds Roblox's single-instance lock so more than one client can run; never modifies the client. ${snap.multi_instance_held ? "Active." : settings.multi_instance ? "Another program already holds the lock (close Roblox or the other manager)." : ""}`} />
+          <Toggle checked={settings.multi_instance} onChange={(c) => saveSettings({ multi_instance: c })} label="Run several Roblox clients at once (multi-instance)"
+            hint={`Holds Roblox's single-instance lock so more than one client can run; never modifies the client. ${snap.multi_instance_held ? "Active." : settings.multi_instance ? "Not working: another program already holds the lock (close Roblox or the other manager, then Try again)." : ""}`} />
+          {settings.multi_instance && !snap.multi_instance_held && (
+            <div className="row" style={{ gap: 8 }}>
+              <Btn sm onClick={async () => { const s = await api.multiInstanceStatus(true); await refresh(); toast(s.held ? "Multi-instance works now." : `Still held by another program${s.suspects.length ? `: maybe ${s.suspects.join(", ")}` : ""}.`, s.held ? "good" : "warn"); }}>Try again</Btn>
+            </div>
+          )}
           <div className="kv">
             <span>Seconds between launches</span>
             <input className="input" type="number" min={0} max={120} value={settings.launch_spacing_secs} onChange={(e) => saveSettings({ launch_spacing_secs: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
@@ -389,9 +497,9 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
           </div>
         </div>
       </section>
-      </>)}
+      </Sec>
 
-      {tab === "performance" && (<>
+      <Sec id="performance">
       <section className="card">
         <div className="card-h">Alt graphics</div>
         <div className="card-b">
@@ -493,34 +601,45 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
           </div>
         </div>
       </section>
-      </>)}
+      </Sec>
 
-      {tab === "security" && (
+      <Sec id="security">
       <section className="card">
         <div className="card-h">Cookie vault</div>
         <div className="card-b">
           <div className="hint">
-            {!v.configured ? "Not set up. Stored cookies let RAM launch, check and open the browser as each account without signing in again." :
+            {!v.configured ? (v.unreadable
+                ? "A vault file is there but could not be read (it is damaged, or was made by a newer RAM). It was left alone, and no new vault is set up over it: update RAM, or restore a backup."
+                : "Not set up. Stored cookies let RAM launch, check and open the browser as each account without signing in again.") :
+              v.mode === "none" ? `Not protected: anything that can read RAM's folder can read ${v.cookies === 0 ? "every cookie you store" : v.cookies === 1 ? "the 1 stored cookie" : `all ${v.cookies} stored cookies`}.` :
               v.mode === "hello" ? `Locked to this PC with Windows Hello (TPM key), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.` :
               v.mode === "dpapi" ? `Windows account (DPAPI), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.` :
               `Master password (Argon2id + AES‑256‑GCM), ${v.unlocked ? "unlocked" : "locked"} · ${v.cookies} cookie${v.cookies === 1 ? "" : "s"}.`}
           </div>
           <div className="row" style={{ flexWrap: "wrap" }}>
-            {!v.configured && <Btn kind="primary" onClick={() => setDlg("setup")}>Set up vault…</Btn>}
+            {!v.configured && !v.unreadable && <Btn kind="primary" onClick={() => setDlg("setup")}>Set up vault…</Btn>}
+            {v.mode === "none" && <Btn kind="primary" onClick={() => setDlg("setup")}>Protect it…</Btn>}
             {v.configured && !v.unlocked && (v.mode === "hello"
               ? <Btn kind="primary" disabled={helloBusy} onClick={unlockHello}>{helloBusy ? "Waiting for Windows Hello…" : "Unlock with Windows Hello"}</Btn>
               : <Btn kind="primary" onClick={onNeedUnlock}>Unlock</Btn>)}
-            {v.configured && v.unlocked && <Btn onClick={async () => { await api.vaultLock(); await refresh(); }}>Lock</Btn>}
+            {v.configured && v.unlocked && v.mode !== "none" && <Btn onClick={async () => { await api.vaultLock(); await refresh(); }}>Lock</Btn>}
             {v.configured && v.mode === "password" && <Btn onClick={() => setDlg("change")}>Change password…</Btn>}
-            {v.configured && v.mode !== "hello" && v.hello_key_supported && <Btn onClick={() => (v.unlocked ? setDlg("hello") : onNeedUnlock())}>Lock the vault to this PC with Windows Hello</Btn>}
+            {v.configured && v.mode !== "hello" && v.mode !== "none" && v.hello_key_supported && <Btn onClick={() => (v.unlocked ? setDlg("hello") : onNeedUnlock())}>Lock the vault to this PC with Windows Hello</Btn>}
             {v.configured && <Btn kind="danger" onClick={() => setDlg("removeVault")}>Remove vault…</Btn>}
           </div>
           {v.configured && (
             <>
+              {(v.hello_available || v.mode === "password") && (
+                <Toggle checked={settings.confirm_copy} onChange={(c) => saveSettings({ confirm_copy: c })}
+                  label={v.hello_available ? "Ask for Windows Hello before copying a cookie or password" : "Ask for the master password before copying a cookie or password"}
+                  hint={settings.confirm_copy
+                    ? "Right-click → Copy asks every time, so nobody at your PC can take a cookie without your PIN."
+                    : "Right-click → Copy puts it on the clipboard straight away."} />
+              )}
               <div className="hint">
                 {v.hello_available
-                  ? "Copying a cookie or password, backing up and exporting cookies always ask for Windows Hello first."
-                  : v.mode === "password" ? "Copying a cookie or password, backing up and exporting cookies ask for the master password (Windows Hello is not set up on this PC)." : "Windows Hello is not set up on this PC, so copying and backing up are not asked again."}
+                  ? "Backing up everything and exporting cookies always ask for Windows Hello first."
+                  : v.mode === "password" ? "Backing up everything and exporting cookies always ask for the master password (Windows Hello is not set up on this PC)." : "Windows Hello is not set up on this PC, so backing up and exporting are not asked again."}
               </div>
               {v.mode === "hello" && (
                 <Toggle checked={settings.hello_on_start} onChange={(c) => saveSettings({ hello_on_start: c })} label="Ask for Windows Hello when RAM starts"
@@ -529,7 +648,7 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
                     : "The vault stays locked when RAM starts. Windows Hello asks the first time something needs your cookies: a launch, a sign-in check or copying one. Until then, in-game status and Robux are not refreshed."} />
               )}
               {v.mode === "hello" && <div className="hint">Unlocked once per start of RAM, or when first needed. Malware with administrator rights can get around it, and a Windows reinstall, a cleared TPM or a reset Windows Hello PIN makes the vault unopenable: keep a password backup (Data → Back up everything).</div>}
-              {v.mode !== "hello" && v.hello_key_supported && <div className="hint">Locking it to this PC makes a copy of the vault useless elsewhere and stops other programs opening it without a Windows Hello prompt.</div>}
+              {v.mode !== "hello" && v.mode !== "none" && v.hello_key_supported && <div className="hint">Locking it to this PC makes a copy of the vault useless elsewhere and stops other programs opening it without a Windows Hello prompt.</div>}
               {(v.mode === "password" || v.mode === "hello") && (
                 <div className="kv">
                   <span>Lock after idle (minutes)</span>
@@ -541,9 +660,9 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
           )}
         </div>
       </section>
-      )}
+      </Sec>
 
-      {tab === "data" && (
+      <Sec id="data">
       <section className="card" data-tour="data">
         <div className="card-h">Data</div>
         <div className="card-b">
@@ -554,9 +673,9 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
           <div className="row"><Btn kind="ghost" onClick={() => api.openDataFolder().catch((e) => toast(String(e), "bad"))}>Open data folder</Btn><span className="hint ellipsis">{snap.data_dir}</span></div>
         </div>
       </section>
-      )}
+      </Sec>
 
-      {tab === "about" && (<>
+      <Sec id="about">
       <section className="card">
         <div className="card-h">Updates and about</div>
         <div className="card-b">
@@ -577,7 +696,7 @@ export function SettingsView({ tab, onNeedUnlock, onShowUpdate, onShowTour }: { 
           </div>
         </div>
       </section>
-      </>)}
+      </Sec>
 
       {dlg === "setup" && <VaultSetupDialog onClose={() => { setDlg(null); void refresh(); }} />}
       {dlg === "change" && <ChangePasswordDialog onClose={() => setDlg(null)} />}

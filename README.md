@@ -62,11 +62,11 @@ auto-updater verifies every update against RAM's own release signature.
 - **Right-click menu.** For one account or the ticked selection: Join Server,
   Open Browser, Check sign-in, Copy (username, alias, user ID, profile link,
   cookie, password, `username:password`), Paste cookie, Set as Main,
-  Favorite, Full quality, Move to group, Sort, Remove.
+  Favorite, Full quality, Groups (new group, move, no group), Sort, Remove.
 - **Launch.** Type a **Place ID** (Rogue Lineage is pre-filled; the bar shows
   the place's name) and optional **Job ID**, tick accounts, press **Join
-  Server**. Or type a **username** and **Follow** them into their game
-  (Tab completes one of your own accounts). Follow first asks Roblox whether
+  Server**. Or type a **username**, **user ID** or profile link and
+  **Follow** them into their game (Tab completes one of your own accounts). Follow first asks Roblox whether
   they are in a game your accounts may join, and launches nothing when they
   are offline or their joins are off.
   Several accounts launch back to back, spaced only by a delay you set:
@@ -87,10 +87,14 @@ auto-updater verifies every update against RAM's own release signature.
   what you last knew. Rotated cookies are saved automatically. A scheduled
   check (every 1 to 12 hours) can tell you which accounts need signing in
   again.
-- **Vault.** Cookies and saved passwords are encrypted at rest with Windows
-  data protection (DPAPI) or a master password (Argon2id + AES‑256‑GCM) with
-  auto-lock and a one-time recovery code. Copying a cookie or a password
-  asks for Windows Hello or the master password.
+- **Vault.** The first time RAM opens it asks how your cookies are kept,
+  before anything else: locked to this PC with Windows Hello, your Windows
+  account (DPAPI), a master password (Argon2id + AES‑256‑GCM, auto-lock and a
+  one-time recovery code), or, with a clear warning, no protection at all.
+  An unprotected vault can be protected later without losing anything.
+  Backing up and exporting cookies ask for Windows Hello or the master
+  password; copying one asks too if you turn that on (Settings → Security,
+  off by default).
 - **Multi-instance.** On by default: RAM holds Roblox's single-instance lock
   so more than one client can run. It owns a named Windows object only; it
   does not modify or inject into the client.
@@ -126,13 +130,18 @@ auto-updater verifies every update against RAM's own release signature.
 - **Streamer mode.** One switch keeps RAM's window out of recordings,
   streams and screenshots altogether (OBS, Discord, the Windows tools):
   viewers see what is behind it, you see it as usual. Names in RAM's
-  notifications are masked while it is on.
+  notifications are masked while it is on. NVIDIA Instant Replay turns
+  itself off while it is on if it records the desktop (it treats a window
+  hidden from capture like protected video); use **Hide names** instead,
+  which masks names in RAM and its notifications and leaves recorders alone.
 - **Small in memory.** RAM's window is drawn by the processor, not the
   graphics card, and whenever RAM is not the window in front the memory of
   its browser engine is handed back to Windows, and in front too once the
   keyboard and mouse have been still for a few seconds: about 6 to 17 MB
   while idle, 45 to 60 MB while you are scrolling and switching tabs
-  (release build, 12 accounts).
+  (release build, 12 accounts). Not while accounts are launching, nor for
+  a minute and a half after, so RAM stays quick while new clients fill the
+  PC's memory.
 - **Diagnostics.** A crash history that says how each client ended
   (disconnected, crashed, replaced, sign-in refused) with the reason from its
   log, CSV export and a link to the log. A client you close yourself is not
@@ -146,9 +155,9 @@ auto-updater verifies every update against RAM's own release signature.
 - **Backup and restore.** One file with your accounts, settings, cookies and
   saved passwords, encrypted with a password you choose and restorable on
   any PC.
-- **Themes, fonts and rows.** Thirty-five themes, any font installed on your
-  PC and a text size setting. Palettes: System, Light, Dark,
-  Midnight (pure black), High contrast, Catppuccin (Mocha, Macchiato, Frappé,
+- **Themes, fonts and rows.** Thirty-four themes, any font installed on your
+  PC and a text size setting. Palettes: Dark (near-black, the default),
+  System, Light, High contrast, Catppuccin (Mocha, Macchiato, Frappé,
   Latte), Nord, Dracula, Gruvbox, Rosé Pine, Tokyo Night, One Dark, Solarized
   (dark and light), Monokai, Everforest, Sakura, Paper, Forest, Indigo and a
   muted Lineage palette. Looks that restyle the whole app: Windows XP,
@@ -196,12 +205,13 @@ auto-updater verifies every update against RAM's own release signature.
 
 1. Install RAM (or unzip the portable build) and run it. The tutorial shows
    you around the first time; skip it if you like.
-2. **Settings → Security → Set up vault**: locked to this PC with Windows
-   Hello (or, without Hello, your Windows account or a master password).
+2. Choose how your cookies are kept, when RAM asks: locked to this PC with
+   Windows Hello (or, without Hello, your Windows account or a master
+   password).
 3. **Add** an account: **Sign in with Roblox** (your browser opens, RAM saves
    the session), paste a cookie, or paste a list of cookies or
-   `username:password` lines. Or **⋯ → Import** from Roblox Account Manager
-   (see the [FAQ](#faq)).
+   `username:password` lines. Or **Add → From Roblox Account Manager** (see
+   the [FAQ](#faq)).
 4. Mark your own account as **Main** (details pane or right-click), then pick
    a preset in **Settings → Performance** if you want light alts.
 5. Tick accounts, keep the Place ID (Rogue Lineage) or type another, press
@@ -232,8 +242,9 @@ auto-updater verifies every update against RAM's own release signature.
   log or the plain data file.
 - A stored session cookie is as powerful as a password. The vault is locked
   to this PC with Windows Hello: its key never leaves the PC's security chip,
-  a copy of `vault.bin` is useless elsewhere, and opening it, copying a
-  cookie, exporting or backing up all need your PIN, face or fingerprint.
+  a copy of `vault.bin` is useless elsewhere, and opening it, exporting or
+  backing up need your PIN, face or fingerprint (copying a cookie too, if you
+  turn that on).
   Other programs cannot read RAM's memory while it runs. Malware with
   administrator rights can still get around this, and a Windows reinstall or
   a cleared TPM makes the vault unopenable, so keep a password backup. On a
@@ -241,7 +252,9 @@ auto-updater verifies every update against RAM's own release signature.
   password instead. Passwords are only ever typed into
   Roblox's own sign-in page in your browser; turn "Save passwords" off and
   they are forgotten as soon as the form is filled. Use the master-password
-  vault on shared machines and keep the recovery code offline.
+  vault on shared machines and keep the recovery code offline. If you chose
+  no protection, anything that can read RAM's folder can read every cookie:
+  protect it in Settings → Security.
 - Open Browser drives the browser through Chrome's DevTools protocol on a
   loopback port that only exists while that window is open; any program
   running as you could talk to that window during that time. Close it when
@@ -261,8 +274,8 @@ auto-updater verifies every update against RAM's own release signature.
 
 1. Close Roblox Account Manager, so its file is not being written while
    RAM reads it.
-2. In RAM, click **⋯** (next to **Add**) → **Import from Roblox Account
-   Manager**. RAM finds `AccountData.json` on its own, including its backups
+2. In RAM, click **Add** → **From Roblox Account Manager** → **Find
+   AccountData.json**. RAM finds `AccountData.json` on its own, including its backups
    (`.backup`, `.bak`, `.old`), in your Desktop, Downloads, Documents and user
    folder. If it is somewhere else, use **Choose folder…** or **Choose
    file…**: it is in the folder you run Roblox Account Manager from.
@@ -306,8 +319,9 @@ outside Roblox can promise anything. Use it at your own risk.
 **Can my cookies leave this PC?**
 Not without you. The vault is locked to this PC with Windows Hello: its key
 sits in the PC's security chip (TPM), so a copy of the file is useless on any
-other computer, and opening it needs your PIN, face or fingerprint. Copying a
-cookie, exporting or making a backup asks for Windows Hello again. Malware
+other computer, and opening it needs your PIN, face or fingerprint. Exporting
+or making a backup asks for Windows Hello again, and so does copying a cookie
+if you turn that on in Settings → Security. Malware
 with administrator rights can get around anything a normal program does, and
 if Windows is reinstalled or the TPM is cleared the vault cannot be opened
 again, so keep a password backup (Settings → Data → Back up everything).

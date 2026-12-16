@@ -28,7 +28,6 @@
 
 /* ---- Palette themes ----------------------------------------------------- */
 :root[data-theme="tokyonight"] { --bg: #1a1b26; --surface: #1f2335; --surface-2: #292e42; --text: #c0caf5; --muted: #9aa5ce; --border: #3b4261; --accent: #7aa2f7; --accent-text: #1a1b26; --good: #9ece6a; --warn: #e0af68; --bad: #f7768e; --scheme: dark; }
-:root[data-theme="midnight"] { --bg: #000000; --surface: #0a0a0c; --surface-2: #15161a; --text: #e8e8ea; --muted: #8b8f98; --border: #23252b; --accent: #7c9cff; --accent-text: #05060a; --good: #5fd38d; --warn: #e6b450; --bad: #ff6b6b; --scheme: dark; }
 
 /* ---- Synthwave: neon on violet, glowing accents ------------------------- */
 :root[data-theme="synthwave"] {

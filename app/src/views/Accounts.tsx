@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Plus, Download, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
+import { Plus, RefreshCw, Trash2, Globe, KeyRound, Star, Crown, Play, UserPlus, Search, Gauge, Copy, ClipboardPaste, FolderInput, ArrowDownAZ, Eye, EyeOff, MoreHorizontal, Square, XCircle, Bookmark, BookmarkPlus, BookmarkMinus, Check, CookingPot } from "lucide-react";
 import { api, ago, signInLabel, type Account, type FollowPlan, type Game } from "../api";
 import { Avatar, Btn, Field, Modal, Toggle, tone } from "../components";
 import { ContextMenu, type MenuItem } from "../menu";
@@ -219,7 +219,7 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
   const doFollow = async () => {
     if (asking) return;
     if (!selected.length) { toast("Select an account to launch.", "warn"); return; }
-    if (!follow.trim()) { toast("Enter a username to follow.", "warn"); return; }
+    if (!follow.trim()) { toast("Enter a username or user ID to follow.", "warn"); return; }
     if (needCookieVault()) return;
     setAsking(true);
     let plan: FollowPlan;
@@ -382,11 +382,12 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
         { label: a.favorite ? "Remove favorite" : "Favorite", icon: <Star />, onClick: async () => { await api.updateAccount({ id: a.id, favorite: !a.favorite }); await refresh(); } },
         { label: a.full_quality ? "Use performance settings" : "Full quality", icon: <Gauge />, disabled: a.is_main, onClick: async () => { await api.updateAccount({ id: a.id, full_quality: !a.full_quality }); await refresh(); } },
       ] as MenuItem[] : []),
-      { label: "Move to group", icon: <FolderInput />, sub: [
-        ...groups.map((g) => ({ label: g, onClick: () => setGroupOf(ids, g) })),
-        ...(groups.length ? [{ sep: true }] : []),
-        { label: "No group", onClick: () => setGroupOf(ids, "") },
+      { label: "Groups", icon: <FolderInput />, sub: [
         { label: "New group…", onClick: () => setDialog({ kind: "newGroup", ids }) },
+        ...(groups.length ? [{ sep: true }] : []),
+        ...groups.map((g) => ({ label: `Move to ${g}`, onClick: () => setGroupOf(ids, g) })),
+        { sep: true },
+        { label: "No group", onClick: () => setGroupOf(ids, "") },
       ] },
       { label: "Sort all by username", icon: <ArrowDownAZ />, onClick: sortAlpha },
       { sep: true },
@@ -447,7 +448,6 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
       {placesMenu && <ContextMenu x={placesMenu.x} y={placesMenu.y} items={placeItems} onClose={() => setPlacesMenu(null)} />}
       {moreMenu && <ContextMenu x={moreMenu.x} y={moreMenu.y} onClose={() => setMoreMenu(null)} items={[
         { label: selected.length ? `Check sign-in (${selected.length} selected)` : "Check all sign-ins", icon: <RefreshCw />, onClick: () => check(selected.length ? selected : accounts.map((a) => a.id)) },
-        { label: "Import from Roblox Account Manager…", icon: <Download />, onClick: () => setDialog({ kind: "import" }) },
         { sep: true },
         { label: hide ? "Show names" : "Hide names", icon: hide ? <Eye /> : <EyeOff />, hint: "for screenshots", onClick: () => void saveSettings({ hide_usernames: !hide }) },
         { label: "Sort all by username", icon: <ArrowDownAZ />, onClick: sortAlpha },
@@ -551,8 +551,8 @@ export function AccountsView({ onNeedUnlock }: { onNeedUnlock: () => void }) {
         </div>
         <div className="lgroup">
           <span className="ac-wrap">
-            <input className="input user" placeholder="Username" value={follow} onChange={(e) => setFollow(e.target.value)} onKeyDown={followKey} onBlur={() => setHintOff("")} spellCheck={false} autoComplete="off"
-              title={followHint ? `Tab completes ${followHint}` : "A Roblox username. Tab completes one of your accounts."} />
+            <input className="input user" placeholder="Username or user ID" value={follow} onChange={(e) => setFollow(e.target.value)} onKeyDown={followKey} onBlur={() => setHintOff("")} spellCheck={false} autoComplete="off"
+              title={followHint ? `Tab completes ${followHint}` : "A Roblox username, user ID or profile link. Tab completes one of your accounts."} />
             {followHint && <span className="ac-ghost" aria-hidden><span className="ac-typed">{follow}</span>{followHint.slice(follow.length)}<kbd>Tab</kbd></span>}
           </span>
           <Btn onClick={doFollow} disabled={!selected.length || asking} title="Join the game this user is in. RAM checks first that they are in a game your accounts may join."><UserPlus />Follow</Btn>
