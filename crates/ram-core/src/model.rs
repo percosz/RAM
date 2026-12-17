@@ -490,6 +490,22 @@ pub enum ThemeKind {
     Pastel,
     /// Dark grey with an indigo accent, chat-app style.
     Indigo,
+    /// Night sky with twinkling stars and the odd shooting star (animated).
+    Starfield,
+    /// Falling snow over dark blue (animated).
+    Snowfall,
+    /// Glowing fireflies over dark green (animated).
+    Fireflies,
+    /// Rain streaks over dark slate (animated).
+    Rain,
+    /// Falling green characters on black, terminal style (animated).
+    CodeRain,
+    /// Bubbles rising through deep water (animated).
+    Bubbles,
+    /// Pink petals drifting down over plum (animated).
+    Petals,
+    /// Sparks rising over dark ember red (animated).
+    Embers,
 }
 
 impl ThemeKind {
@@ -499,7 +515,8 @@ impl ThemeKind {
         &[
             System, Light, Dark, Mocha, Macchiato, Frappe, Latte, Nord, Dracula, Gruvbox, RosePine, Lineage, TokyoNight,
             Synthwave, Aurora, WindowsXp, WindowsVista, Classic, OneDark, SolarizedDark, SolarizedLight, Monokai, Everforest, Sakura,
-            Ocean, Sunset, FrutigerAero, Terminal, HighContrast, Paper, Forest, Neon, Pastel, Indigo,
+            Ocean, Sunset, FrutigerAero, Terminal, HighContrast, Paper, Forest, Neon, Pastel, Indigo, Starfield, Snowfall, Fireflies,
+            Rain, CodeRain, Bubbles, Petals, Embers,
         ]
     }
 
@@ -539,6 +556,14 @@ impl ThemeKind {
             ThemeKind::Neon => "Neon",
             ThemeKind::Pastel => "Pastel",
             ThemeKind::Indigo => "Indigo",
+            ThemeKind::Starfield => "Starfield",
+            ThemeKind::Snowfall => "Snowfall",
+            ThemeKind::Fireflies => "Fireflies",
+            ThemeKind::Rain => "Rain",
+            ThemeKind::CodeRain => "Code rain",
+            ThemeKind::Bubbles => "Bubbles",
+            ThemeKind::Petals => "Petals",
+            ThemeKind::Embers => "Embers",
         }
     }
 }
@@ -635,11 +660,6 @@ pub struct Settings {
     /// is replaced by another sign-in, or has its sign-in refused.
     #[serde(default = "yes")]
     pub notify_ended: bool,
-    /// Before each launch, wait while the PC is short of memory for another
-    /// client, and stop the batch if it stays short (a full commit limit
-    /// makes Windows close programs).
-    #[serde(default = "yes")]
-    pub memory_guard: bool,
     /// Ask for Windows Hello as RAM starts, to unlock a Hello vault. Off,
     /// the vault stays locked until something needs a cookie (a launch, a
     /// sign-in check, copying), which asks then.
@@ -706,7 +726,6 @@ impl Default for Settings {
             gpu_rendering: false,
             streamer_mode: false,
             notify_ended: true,
-            memory_guard: true,
             hello_on_start: true,
             confirm_copy: false,
             backdrop_tint: default_backdrop_tint(),
@@ -914,7 +933,7 @@ mod tests {
             assert_eq!(serde_json::from_str::<ThemeKind>(&json).unwrap(), *t);
             assert!(!t.label().is_empty());
         }
-        assert_eq!(ThemeKind::all().len(), 34);
+        assert_eq!(ThemeKind::all().len(), 42);
     }
 
     #[test]

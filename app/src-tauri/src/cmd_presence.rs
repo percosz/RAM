@@ -14,6 +14,7 @@ use ram_core::presence::{self, Presence, PresenceError, PresenceKind};
 use ram_core::roblox_profile;
 use ram_win::WinHttp;
 use serde::Serialize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -30,6 +31,17 @@ const ROBUX_EVERY_SECS: i64 = 120;
 /// The stored last-online time is rewritten to disk at most this often
 /// while an account stays online.
 const SAVE_EVERY_SECS: i64 = 600;
+
+/// Where the next background round starts among the signed-in accounts. A
+/// round that Roblox cuts short ("slow down") is picked up there by the next
+/// one, instead of starting over at the top of the list, which left the
+/// accounts further down without any answer when there are many of them.
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// The start of the next round, after `asked` of `len` accounts from `start`.
+fn next_start(start: usize, asked: usize, len: usize) -> usize {
+    if len == 0 { 0 } else { (start + asked) % len }
+}
 
 /// What RAM knows about one account's presence.
 #[derive(Clone)]
@@ -72,6 +84,11 @@ fn check(app: &AppHandle, ids: Option<&[AccountId]>) -> (Vec<(AccountId, Presenc
         let t = now();
         wanted
             .into_iter()
+            // An account whose cookie the vault cannot give yet (still
+            // locked, as in the first seconds after start) waits for the
+            // unlock: asked anonymously, Roblox says "offline" for almost
+            // everyone, and that would hide an account that is in a game.
+            .filter(|(id, _)| unlocked || !s.vault.has_secret(*id))
             .map(|(id, user_id)| {
                 let cookie = if unlocked { s.vault.secret(id).ok().flatten().map(|c| c.to_string()) } else { None };
                 let robux_due = cookie.is_some() && s.robux_checked.get(&id).is_none_or(|at| t - at >= ROBUX_EVERY_SECS);
@@ -88,8 +105,13 @@ fn check(app: &AppHandle, ids: Option<&[AccountId]>) -> (Vec<(AccountId, Presenc
     let mut limited = false;
 
     // Signed in: each account about itself, a few at a time.
-    let (own, anonymous): (Vec<&Ask>, Vec<&Ask>) = asks.iter().partition(|a| a.cookie.is_some());
+    let (mut own, anonymous): (Vec<&Ask>, Vec<&Ask>) = asks.iter().partition(|a| a.cookie.is_some());
+    let background = ids.is_none();
+    let start = if background && !own.is_empty() { NEXT.load(Ordering::Relaxed) % own.len() } else { 0 };
+    own.rotate_left(start);
+    let mut asked = 0;
     for group in own.chunks(PARALLEL) {
+        asked += group.len();
         type Answer = (AccountId, Result<Vec<(u64, Presence)>, PresenceError>, Option<Option<i64>>);
         let answers: Vec<Answer> = std::thread::scope(|scope| {
             let handles: Vec<_> = group
@@ -125,6 +147,9 @@ fn check(app: &AppHandle, ids: Option<&[AccountId]>) -> (Vec<(AccountId, Presenc
         if limited {
             break;
         }
+    }
+    if background {
+        NEXT.store(next_start(start, asked, own.len()), Ordering::Relaxed);
     }
     // No cookie: one anonymous request for all of them.
     if !anonymous.is_empty() && !limited {
@@ -204,9 +229,16 @@ pub fn spawn(app: AppHandle) {
             } else {
                 penalty /= 2;
             }
-            // Sleep in short steps so a changed setting applies at once.
+            // Sleep in short steps so a changed setting applies at once, and
+            // go again at once when the vault opens (at start, Windows Hello
+            // usually answers a few seconds after the first round).
+            let unlocked = || app.state::<Shared>().lock().map(|s| s.vault.is_unlocked()).unwrap_or(false);
+            let was_locked = !unlocked();
             while started.elapsed().as_secs() < setting() + penalty {
                 std::thread::sleep(Duration::from_millis(500));
+                if was_locked && unlocked() {
+                    break;
+                }
             }
         }
     });
@@ -219,4 +251,19 @@ pub fn presence_check(app: AppHandle, state: State<'_, Shared>, ids: Vec<Account
     let (results, _) = check(&app, Some(&ids));
     let s = state.lock().map_err(|_| "application state is unavailable".to_string())?;
     Ok(results.iter().filter_map(|(id, _)| s.presence.get(id).map(|i| view(*id, i))).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_start;
+
+    #[test]
+    fn a_cut_short_round_is_picked_up_where_it_stopped() {
+        // 40 accounts, Roblox stops the first round after 12: the next starts at 12.
+        assert_eq!(next_start(0, 12, 40), 12);
+        assert_eq!(next_start(36, 6, 40), 2);
+        // A full round comes back to the same place.
+        assert_eq!(next_start(12, 40, 40), 12);
+        assert_eq!(next_start(5, 0, 0), 0);
+    }
 }

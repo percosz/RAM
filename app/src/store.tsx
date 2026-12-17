@@ -61,6 +61,8 @@ const THEME_ATTR: Record<string, string> = {
   OneDark: "onedark", SolarizedDark: "solarized-dark", SolarizedLight: "solarized-light", Monokai: "monokai",
   Everforest: "everforest", Sakura: "sakura", Ocean: "ocean", Sunset: "sunset", FrutigerAero: "frutiger", Terminal: "terminal",
   HighContrast: "contrast", Paper: "paper", Forest: "forest", Neon: "neon", Pastel: "pastel", Indigo: "indigo",
+  Starfield: "starfield", Snowfall: "snowfall", Fireflies: "fireflies",
+  Rain: "rain", CodeRain: "coderain", Bubbles: "bubbles", Petals: "petals", Embers: "embers",
 };
 /** Themes whose look depends on their own corner shape; the Corners slider is ignored for them. */
 export const FIXED_CORNERS: Record<string, number> = { WindowsXp: 3, Classic: 0, Terminal: 0, Neon: 2 };

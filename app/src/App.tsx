@@ -16,11 +16,13 @@ import "./styles/ui.css";
 import "./styles/app.css";
 import "./styles/themes.css";
 import "./styles/themes2.css";
+import "./styles/animated.css";
+import { ANIMATED_THEMES, AnimatedBackground } from "./anim";
 
 type View = "accounts" | "diagnostics" | "settings";
 
 function Shell() {
-  const { snap, accounts, selected, setSelected, toasts, dismissToast, refresh, update, crashCount, saveSettings, toast, shield } = useApp();
+  const { snap, accounts, selected, setSelected, toasts, dismissToast, refresh, update, crashCount, saveSettings, toast, shield, queue } = useApp();
   const [view, setView] = useState<View>("accounts");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
   // Bumped on every click of a Settings tab: the page scrolls to it.
@@ -165,6 +167,7 @@ function Shell() {
 
   return (
     <div className="shell">
+      <AnimatedBackground kind={ANIMATED_THEMES[snap?.settings.theme ?? ""] ?? null} busy={!!queue && queue.done < queue.total} gpu={!!snap?.settings.gpu_rendering} />
       <aside className="sidebar">
         <div className="brand">
           <svg className="mark" viewBox="0 0 512 512" aria-hidden>

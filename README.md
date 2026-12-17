@@ -170,14 +170,16 @@ auto-updater verifies every update against RAM's own release signature.
 - **Backup and restore.** One file with your accounts, settings, cookies and
   saved passwords, encrypted with a password you choose and restorable on
   any PC.
-- **Themes, fonts and rows.** Thirty-four themes, any font installed on your
+- **Themes, fonts and rows.** Forty-two themes, any font installed on your
   PC and a text size setting. Palettes: Dark (near-black, the default),
   System, Light, High contrast, Catppuccin (Mocha, Macchiato, Frappé,
   Latte), Nord, Dracula, Gruvbox, Rosé Pine, Tokyo Night, One Dark, Solarized
   (dark and light), Monokai, Everforest, Sakura, Paper, Forest, Indigo and a
   muted Lineage palette. Looks that restyle the whole app: Windows XP,
   Windows Vista (Aero glass), Classic (95), Frutiger Aero, Aurora, Ocean,
-  Sunset, Synthwave, Neon, Pastel and Terminal. An
+  Sunset, Synthwave, Neon, Pastel and Terminal. Animated ones that move
+  behind the window: Starfield, Snowfall, Fireflies, Rain, Code rain,
+  Bubbles, Petals and Embers (they move only while RAM is in front). An
   optional **window backdrop** lets the desktop show through: Clear (no
   blur, works everywhere), or Windows' Mica and Acrylic materials, with a
   slider for how see-through it is. Plus an accent colour, corner radius, and four row
@@ -340,9 +342,7 @@ again, so keep a password backup (Settings → Data → Back up everything).
 **Why does each Roblox client use so much memory?**
 That is the game, not RAM. A Rogue Lineage client at the lowest settings
 uses about 2.4 GB of RAM and reserves about 3.3 GB. With many alts, make the
-Windows page file bigger, and leave **Wait for memory before each launch**
-on (Settings → Launching): RAM then pauses the batch instead of filling the
-PC until Windows starts closing programs.
+Windows page file bigger so Windows does not start closing programs.
 
 **My own Roblox is stuck at 5 FPS, low graphics or no sound.**
 Before 1.0, an alt that closed could save its settings over yours. RAM now

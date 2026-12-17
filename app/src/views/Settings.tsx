@@ -41,12 +41,21 @@ const THEMES: Array<{ id: ThemeKind; name: string; bg: string; fg: string }> = [
   { id: "Indigo", name: "Indigo", bg: "#313338", fg: "#5b67f0" },
   { id: "Neon", name: "Neon", bg: "#07070d", fg: "#00e5ff" },
   { id: "Pastel", name: "Pastel", bg: "#fde4ec", fg: "#8c7fe4" },
+  { id: "Starfield", name: "Starfield", bg: "#060816", fg: "#9db4ff" },
+  { id: "Snowfall", name: "Snowfall", bg: "#0b1320", fg: "#a8d8ff" },
+  { id: "Fireflies", name: "Fireflies", bg: "#06110b", fg: "#f2d46b" },
+  { id: "Rain", name: "Rain", bg: "#0d1117", fg: "#7fb2e5" },
+  { id: "CodeRain", name: "Code rain", bg: "#030703", fg: "#39d353" },
+  { id: "Bubbles", name: "Bubbles", bg: "#04202e", fg: "#5fd8f2" },
+  { id: "Petals", name: "Petals", bg: "#1f1220", fg: "#ff9ec1" },
+  { id: "Embers", name: "Embers", bg: "#120a07", fg: "#ff8a3c" },
 ];
 /** The picker's sections, in order. */
 const THEME_GROUPS: Array<[string, ThemeKind[]]> = [
   ["Basics", ["System", "Light", "Dark", "HighContrast"]],
   ["Palettes", ["Mocha", "Macchiato", "Frappe", "Latte", "Nord", "Dracula", "Gruvbox", "RosePine", "Lineage", "TokyoNight", "OneDark", "SolarizedDark", "SolarizedLight", "Monokai", "Everforest", "Sakura", "Paper", "Forest", "Indigo"]],
   ["Looks", ["Aurora", "Ocean", "Sunset", "Synthwave", "Neon", "Pastel", "FrutigerAero", "WindowsVista", "WindowsXp", "Classic", "Terminal"]],
+  ["Animated", ["Starfield", "Snowfall", "Fireflies", "Rain", "CodeRain", "Bubbles", "Petals", "Embers"]],
 ];
 
 /** Fonts that come with Windows 10 and 11, by kind. `css` is the name the
@@ -351,7 +360,7 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
         <div className="card-b">
           {THEME_GROUPS.map(([group, ids]) => (
             <div key={group} style={{ display: "contents" }}>
-              <div className="theme-group">{group}</div>
+              <div className="theme-group">{group}{group === "Animated" && <span className="muted" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}> · move only while RAM is in front; smoother with the graphics card on</span>}</div>
               <div className="theme-grid">
                 {ids.map((id) => THEMES.find((t) => t.id === id)!).map((t) => (
                   <button key={t.id} type="button" className={`theme-chip ${settings.theme === t.id ? "active" : ""}`} onClick={() => saveSettings({ theme: t.id })}>
@@ -447,8 +456,6 @@ export function SettingsView({ tab, jump, onTab, onNeedUnlock, onShowUpdate, onS
             <input className="input" type="number" min={0} max={120} value={settings.launch_spacing_secs} onChange={(e) => saveSettings({ launch_spacing_secs: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
           </div>
           <Toggle checked={settings.include_main_in_batch} onChange={(c) => saveSettings({ include_main_in_batch: c })} label="Include Main in Select All" />
-          <Toggle checked={settings.memory_guard} onChange={(c) => saveSettings({ memory_guard: c })} label="Wait for memory before each launch"
-            hint="Pauses the batch when there is no room for another client (about 3.5 GB) instead of running the PC out of memory." />
           <div className="kv">
             <span>Browser</span>
             <select className="select" value={settings.browser} onChange={(e) => saveSettings({ browser: e.target.value })}>

@@ -52,7 +52,8 @@ export type ThemeKind =
   | "Nord" | "Dracula" | "Gruvbox" | "RosePine" | "Lineage"
   | "TokyoNight" | "Synthwave" | "Aurora" | "WindowsXp" | "WindowsVista" | "Classic"
   | "OneDark" | "SolarizedDark" | "SolarizedLight" | "Monokai" | "Everforest" | "Sakura" | "Ocean" | "Sunset" | "FrutigerAero" | "Terminal"
-  | "HighContrast" | "Paper" | "Forest" | "Neon" | "Pastel" | "Indigo";
+  | "HighContrast" | "Paper" | "Forest" | "Neon" | "Pastel" | "Indigo"
+  | "Starfield" | "Snowfall" | "Fireflies" | "Rain" | "CodeRain" | "Bubbles" | "Petals" | "Embers";
 
 export type Density = "Compact" | "Normal" | "Comfortable" | "Large";
 
@@ -83,7 +84,6 @@ export interface Settings {
   always_on_top: boolean;
   notify_ended: boolean;
   /** Wait before a launch while memory is short, and stop the batch if it stays short. */
-  memory_guard: boolean;
   /** Ask for Windows Hello as RAM starts (Hello vaults); off, it asks when a cookie is first needed. */
   hello_on_start: boolean;
   /** Ask for Windows Hello (or the master password) before copying a cookie or password. Off by default. */

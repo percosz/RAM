@@ -1,0 +1,84 @@
+/* Animated themes (1.6): Starfield, Snowfall, Fireflies, Rain, Code rain,
+   Bubbles, Petals, Embers.
+
+   Unlike themes.css and themes2.css, these move: the theme's colours plus
+   a canvas behind the window (anim.tsx). Panels are see-through so it shows,
+   with no backdrop blur, which would have to be redrawn every frame. */
+
+.anim-bg { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
+
+:root[data-theme="starfield"] {
+  --bg: #060816; --surface: #0d1124; --surface-2: #171c36; --text: #e6e9f8; --muted: #9098bd; --border: #262c4d;
+  --accent: #9db4ff; --accent-text: #070a18; --good: #7ee0a0; --warn: #f0c674; --bad: #ff8a9a; --scheme: dark;
+  body {
+    background:
+      radial-gradient(1200px 700px at 85% -10%, rgba(70, 84, 200, .26), transparent 60%),
+      radial-gradient(900px 600px at 0% 110%, rgba(120, 60, 170, .20), transparent 60%),
+      #060816;
+  }
+}
+
+:root[data-theme="snowfall"] {
+  --bg: #0b1320; --surface: #111b2a; --surface-2: #1a2638; --text: #e8f0fa; --muted: #93a4ba; --border: #263447;
+  --accent: #a8d8ff; --accent-text: #08121d; --good: #8fe0b0; --warn: #f0c674; --bad: #ff8f9c; --scheme: dark;
+  body { background: linear-gradient(180deg, #08101c 0%, #132139 100%); }
+}
+
+:root[data-theme="fireflies"] {
+  --bg: #06110b; --surface: #0c1911; --surface-2: #14251a; --text: #e6efe3; --muted: #93a896; --border: #213326;
+  --accent: #f2d46b; --accent-text: #161204; --good: #8fd88a; --warn: #f2b45b; --bad: #ff8a80; --scheme: dark;
+  body {
+    background:
+      radial-gradient(1000px 700px at 50% 125%, rgba(40, 120, 60, .34), transparent 60%),
+      #06110b;
+  }
+}
+
+:root[data-theme="rain"] {
+  --bg: #0d1117; --surface: #141a22; --surface-2: #1d2530; --text: #e2e8ef; --muted: #8e9aa8; --border: #27313d;
+  --accent: #7fb2e5; --accent-text: #08111b; --good: #7fd6a0; --warn: #e8c070; --bad: #f28b8b; --scheme: dark;
+  body { background: linear-gradient(180deg, #0a0e14 0%, #18202b 100%); }
+}
+
+:root[data-theme="coderain"] {
+  --bg: #030703; --surface: #081008; --surface-2: #0f1a0f; --text: #d6f5d6; --muted: #7fa77f; --border: #1a2b1a;
+  --accent: #39d353; --accent-text: #021003; --good: #39d353; --warn: #e3d44a; --bad: #ff6b6b; --scheme: dark;
+  --font: "Cascadia Mono", Consolas, monospace;
+  body { background: #030703; }
+}
+
+:root[data-theme="bubbles"] {
+  --bg: #04202e; --surface: #072a3b; --surface-2: #0d384d; --text: #e2f6fc; --muted: #8fb8c8; --border: #164659;
+  --accent: #5fd8f2; --accent-text: #032029; --good: #7fe3b0; --warn: #f2cf6b; --bad: #ff8f8f; --scheme: dark;
+  body { background: linear-gradient(180deg, #0a3a50 0%, #03131c 100%); }
+}
+
+:root[data-theme="petals"] {
+  --bg: #1f1220; --surface: #2a1a2b; --surface-2: #362337; --text: #fbe9f0; --muted: #c4a2b3; --border: #48304a;
+  --accent: #ff9ec1; --accent-text: #2a0c18; --good: #9fe0a8; --warn: #f2cf6b; --bad: #ff8a8a; --scheme: dark;
+  body {
+    background:
+      radial-gradient(900px 600px at 90% -10%, rgba(255, 140, 180, .18), transparent 60%),
+      #1f1220;
+  }
+}
+
+:root[data-theme="embers"] {
+  --bg: #120a07; --surface: #1b100b; --surface-2: #261811; --text: #f6e6da; --muted: #b59a88; --border: #3a251a;
+  --accent: #ff8a3c; --accent-text: #1d0a02; --good: #9ad48a; --warn: #ffc46b; --bad: #ff6b5b; --scheme: dark;
+  body {
+    background:
+      radial-gradient(1100px 500px at 50% 120%, rgba(255, 90, 30, .30), transparent 65%),
+      #120a07;
+  }
+}
+
+:root[data-theme="starfield"], :root[data-theme="snowfall"], :root[data-theme="fireflies"],
+:root[data-theme="rain"], :root[data-theme="coderain"], :root[data-theme="bubbles"], :root[data-theme="petals"], :root[data-theme="embers"] {
+  .sidebar, .details, .launchbar, .statusbar, .card { background: color-mix(in srgb, var(--surface) 74%, transparent); border-color: color-mix(in srgb, var(--text) 10%, transparent); }
+  .toolbar { border-color: color-mix(in srgb, var(--text) 10%, transparent); }
+  .group-h, .table th { background: color-mix(in srgb, var(--bg) 88%, transparent); }
+  .input, .select, .textarea { background-color: color-mix(in srgb, var(--bg) 62%, transparent); }
+  .select option { background: var(--surface); }
+  .modal, .tour-card { background: color-mix(in srgb, var(--surface) 96%, transparent); }
+}

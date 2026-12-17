@@ -4,6 +4,18 @@ RAM follows [Keep a Changelog](https://keepachangelog.com/) and semantic
 versions. The section for the running version is what "What's new" shows
 after an update; the release body on GitHub is generated from it.
 
+## 1.6.0 (2026-12-16)
+
+### Added
+- **Animated themes.** Eight themes that move: **Starfield** (twinkling stars and the odd shooting star), **Snowfall**, **Fireflies**, **Rain**, **Code rain**, **Bubbles**, **Petals** and **Embers**, in a new Animated group under Settings → Appearance → Theme. They move only while RAM is the window in front and stand still as soon as you click into Roblox or anything else, while RAM is minimized, and while clients are launching. While you look at RAM, moving costs about 14% of one CPU core (15 frames a second; 30 and smoother with **Draw RAM with the graphics card** on) and a few MB of memory. With Windows set to show fewer animations they stay still.
+
+### Removed
+- **Wait for memory before each launch.** It paused or stopped big batches (20+ accounts) on PCs where Windows still had room, so launches now just go one after another again.
+
+### Fixed
+- **"In game" now shows for every account, not just the first ones.** With many accounts, Roblox often tells RAM to slow down its online checks. Each check used to start over at the top of the list, so accounts further down could go without an answer and showed only a time. Checks now continue where the last one stopped, so every account gets its turn.
+- **No false "offline" right after start.** The first check no longer runs before the vault is unlocked (Roblox answers "offline" for almost everyone when not signed in); it runs as soon as Windows Hello or the password has opened the vault.
+
 ## 1.5.0 (2026-12-16)
 
 ### Changed

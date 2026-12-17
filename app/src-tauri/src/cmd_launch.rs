@@ -107,14 +107,6 @@ fn queue_start(app: &AppHandle, gen: u64, name: &str) {
     }
 }
 
-fn queue_waiting(app: &AppHandle, gen: u64, why: &str) {
-    let mut q = queue();
-    if q.gen == gen && q.waiting != why {
-        q.waiting = why.to_string();
-        emit_queue(app, &q, 0);
-    }
-}
-
 /// Counts one launch as done however its iteration ends (a `continue`
 /// included). When everything queued is done the counters start over.
 struct QueueStep<'a> {
@@ -179,64 +171,6 @@ pub fn launch_stop(app: AppHandle, state: State<'_, Shared>) -> Result<u32, Stri
     s.diag.rejoin.clear();
     s.log.info(&format!("launch: Stop all: {cancelled} queued launch(es) and {rejoins} pending rejoin(s) cancelled"));
     Ok(cancelled + rejoins as u32)
-}
-
-/// Memory a Roblox client needs to start: measured ~2.4 GB in RAM and
-/// ~3.3 GB of commit per Rogue Lineage client at the lowest settings.
-const CLIENT_COMMIT: u64 = 3_500 * 1024 * 1024;
-const MIN_FREE_PHYSICAL: u64 = 1_024 * 1024 * 1024;
-const MEMORY_WAIT_SECS: u64 = 60;
-
-/// Whether the PC has room for one more client.
-pub fn memory_ok(free_physical: u64, free_commit: u64) -> bool {
-    free_commit >= CLIENT_COMMIT && free_physical >= MIN_FREE_PHYSICAL
-}
-
-fn gb(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
-}
-
-/// Before a launch: waits (up to a minute) while memory is short. False
-/// when it stayed short (the batch is then stopped) or the batch was
-/// stopped meanwhile.
-fn wait_for_memory(app: &AppHandle, gen: u64, id: AccountId) -> bool {
-    let on = app.state::<Shared>().lock().map(|s| s.store.settings.memory_guard).unwrap_or(true);
-    if !on {
-        return true;
-    }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(MEMORY_WAIT_SECS);
-    loop {
-        let Some((phys, commit)) = ram_win::process::memory_headroom() else { return true };
-        if memory_ok(phys, commit) {
-            queue_waiting(app, gen, "");
-            return true;
-        }
-        let why = format!("Waiting for memory: {} free to start programs, {} free RAM. A client needs about {}.", gb(commit), gb(phys), gb(CLIENT_COMMIT));
-        queue_waiting(app, gen, &why);
-        emit_launch(app, id, "Launching", why.clone());
-        if std::time::Instant::now() >= until {
-            let msg = format!("Stopped: not enough memory for another client ({} free to start programs). Close some clients, or make the page file bigger.", gb(commit));
-            if let Ok(s) = app.state::<Shared>().lock() {
-                s.log.warn(&format!("launch: memory guard stopped the queue ({} commit, {} physical free)", gb(commit), gb(phys)));
-            }
-            emit_launch(app, id, "Failed", msg);
-            let mut q = queue();
-            if q.gen == gen {
-                let n = q.total.saturating_sub(q.started);
-                q.gen += 1;
-                q.total = 0;
-                q.started = 0;
-                q.done = 0;
-                q.current.clear();
-                q.waiting.clear();
-                emit_queue(app, &q, n);
-            }
-            return false;
-        }
-        if !queue_sleep(gen, std::time::Duration::from_secs(2)) {
-            return false;
-        }
-    }
 }
 
 fn emit_launch(app: &AppHandle, account: AccountId, state: &str, message: impl Into<String>) {
@@ -899,7 +833,7 @@ fn run_launches_with(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, 
                 break;
             }
             first = false;
-            if queue_cancelled(gen) || !wait_for_memory(&app, gen, id) {
+            if queue_cancelled(gen) {
                 emit_launch(&app, id, "Exited", "");
                 break;
             }
@@ -1045,16 +979,6 @@ fn run_launches_with(app: AppHandle, ids: Vec<AccountId>, target: LaunchTarget, 
 #[cfg(test)]
 mod order_tests {
     use super::order_by_settings;
-    use super::{memory_ok, CLIENT_COMMIT};
-
-    #[test]
-    fn the_memory_guard_needs_room_for_a_whole_client() {
-        const G: u64 = 1024 * 1024 * 1024;
-        assert!(memory_ok(8 * G, 20 * G));
-        assert!(!memory_ok(8 * G, 3 * G), "not enough commit: Windows would start closing programs");
-        assert!(!memory_ok(G / 2, 20 * G), "almost no RAM left: everything would crawl");
-        assert!(memory_ok(G, CLIENT_COMMIT));
-    }
 
     #[test]
     fn accounts_with_the_same_settings_launch_together() {
